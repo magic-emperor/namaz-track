@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import type { ChatKind, ChatMessage, NotificationPrefs, SharedQuote } from '../types';
 import { supabase } from '../lib/supabase';
@@ -12,11 +12,13 @@ import {
 import { playGentleAlarmChime, sendBrowserNotification } from '../lib/times';
 
 const DEMO_CHAT_KEY = 'journey-demo-chat-v1';
+const TOAST_FADE_MS = 650;
 
 interface ToastNotice {
   id: string;
   title: string;
   body: string;
+  closing?: boolean;
 }
 
 interface UseChatParams {
@@ -35,17 +37,53 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
   const [unreadQuotes, setUnreadQuotes] = useState<number>(0);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [uploading, setUploading] = useState<boolean>(false);
+  const toastHideTimerRef = useRef<number | null>(null);
+  const toastRemoveTimerRef = useRef<number | null>(null);
+
+  const clearToastTimers = useCallback(() => {
+    if (toastHideTimerRef.current !== null) {
+      window.clearTimeout(toastHideTimerRef.current);
+      toastHideTimerRef.current = null;
+    }
+    if (toastRemoveTimerRef.current !== null) {
+      window.clearTimeout(toastRemoveTimerRef.current);
+      toastRemoveTimerRef.current = null;
+    }
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastHideTimerRef.current !== null) {
+      window.clearTimeout(toastHideTimerRef.current);
+      toastHideTimerRef.current = null;
+    }
+    setToast((prev) => (prev ? { ...prev, closing: true } : null));
+    if (toastRemoveTimerRef.current !== null) {
+      window.clearTimeout(toastRemoveTimerRef.current);
+    }
+    toastRemoveTimerRef.current = window.setTimeout(() => {
+      setToast((prev) => (prev?.closing ? null : prev));
+      toastRemoveTimerRef.current = null;
+    }, TOAST_FADE_MS);
+  }, []);
 
   const showToast = useCallback(
     (title: string, body: string, durationSec?: number) => {
-      const notice = { id: String(Date.now()), title, body };
+      clearToastTimers();
+      const notice: ToastNotice = { id: String(Date.now()), title, body, closing: false };
       setToast(notice);
-      window.setTimeout(() => {
-        setToast((prev) => (prev?.id === notice.id ? null : prev));
+      toastHideTimerRef.current = window.setTimeout(() => {
+        setToast((prev) => (prev?.id === notice.id ? { ...prev, closing: true } : prev));
+        toastRemoveTimerRef.current = window.setTimeout(() => {
+          setToast((prev) => (prev?.id === notice.id ? null : prev));
+          toastRemoveTimerRef.current = null;
+        }, TOAST_FADE_MS);
+        toastHideTimerRef.current = null;
       }, (durationSec ?? notifPrefs.durationSec) * 1000);
     },
-    [notifPrefs.durationSec]
+    [clearToastTimers, notifPrefs.durationSec]
   );
+
+  useEffect(() => () => clearToastTimers(), [clearToastTimers]);
 
   const loadSignedUrlsFor = useCallback(async (items: ChatMessage[]) => {
     const missing = items.filter((m) => m.media_path);
@@ -161,7 +199,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
               const preview = notifPrefs.showPreview ? rawPreview : 'Open to view';
               const title = isQ ? `New question from ${msg.sender_name}` : `${msg.sender_name}`;
               showToast(title, preview);
-              if (notifPrefs.soundEnabled) playGentleAlarmChime();
+              if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
               sendBrowserNotification(title, preview);
             }
           }
@@ -186,7 +224,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
             if (notifPrefs.newQuotes) {
               const body = notifPrefs.showPreview ? q.text : 'Tap to read';
               showToast(`New quote from ${q.author_name}`, body);
-              if (notifPrefs.soundEnabled) playGentleAlarmChime();
+              if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
               sendBrowserNotification(`New quote from ${q.author_name}`, body);
             }
           }
@@ -419,7 +457,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     clearUnreadQuotes: () => setUnreadQuotes(0),
     toast,
     showToast,
-    dismissToast: () => setToast(null),
+    dismissToast,
     uploading,
     totalStorageBytes,
     reload: loadAll,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { NotifAccent, NotificationPrefs } from '../types';
+import type { NotifAccent, NotifSound, NotificationPrefs } from '../types';
 
 const STORAGE_KEY = 'journey-notif-prefs-v1';
 
@@ -11,10 +11,17 @@ export const DEFAULT_NOTIF_PREFS: NotificationPrefs = {
   newQuotes: true,
   showPreview: true,
   soundEnabled: true,
+  soundTone: 'chime',
   accent: 'gold',
   style: 'detailed',
   durationSec: 5,
 };
+
+export const NOTIF_SOUND_OPTIONS: Array<{ id: NotifSound; label: string; desc: string }> = [
+  { id: 'chime', label: 'Gentle Chime', desc: 'Default · Soft 3-note chord' },
+  { id: 'bell', label: 'Warm Bell', desc: 'Resonant single bell tone' },
+  { id: 'breeze', label: 'Calm Drops', desc: 'Airy ascending melody' },
+];
 
 export const NOTIF_ACCENT_HEX: Record<NotifAccent, { label: string; bg: string; border: string }> = {
   gold: { label: 'Gold', bg: '#D9B45F', border: '#8F6C1D' },

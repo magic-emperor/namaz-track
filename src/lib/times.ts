@@ -1,4 +1,4 @@
-import { PRAYERS, type PrayerName, type PrayerSchedule } from '../types';
+import { PRAYERS, type NotifSound, type PrayerName, type PrayerSchedule } from '../types';
 
 export const DEFAULT_SCHEDULE: PrayerSchedule = {
   fajr: '05:15',
@@ -186,28 +186,81 @@ export async function fetchPrayerTimesByCoords(
 }
 
 /**
- * Plays a gentle 3-note chime using Web Audio API (no external MP3 needed).
+ * Plays one of 3 gentle Web Audio notification sounds (no external MP3 needed).
+ * `'chime'` is the original default 3-note C5-E5-G5 sine chord.
  */
-export function playGentleAlarmChime(): void {
+export function playGentleAlarmChime(tone: NotifSound = 'chime'): void {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 — calm chord chime
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const start = ctx.currentTime + i * 0.22;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.18, start + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.75);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.8);
-    });
+    let maxEnd = 1.1;
+
+    if (tone === 'bell') {
+      // Warm resonant harmonic bell (D5 fundamental + soft A5 fifth + D6 shimmer)
+      const partials = [
+        { freq: 587.33, peak: 0.2, decay: 1.7, delay: 0 },
+        { freq: 880.0, peak: 0.08, decay: 1.25, delay: 0.01 },
+        { freq: 1174.66, peak: 0.06, decay: 1.0, delay: 0.02 },
+        { freq: 587.33, peak: 0.14, decay: 1.5, delay: 0.48 },
+      ];
+      partials.forEach(({ freq, peak, decay, delay }) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + delay;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(peak, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + decay);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + decay + 0.05);
+        maxEnd = Math.max(maxEnd, delay + decay + 0.1);
+      });
+    } else if (tone === 'breeze') {
+      // Calm airy ascending pentatonic drops (G4 -> B4 -> D5 -> G5)
+      const notes = [392.0, 493.88, 587.33, 783.99];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + i * 0.16;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.11, start + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.95);
+        maxEnd = Math.max(maxEnd, i * 0.16 + 1.0);
+      });
+    } else {
+      // Default original gentle 3-note chime (C5, E5, G5)
+      const notes = [523.25, 659.25, 783.99];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + i * 0.22;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.18, start + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.75);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.8);
+        maxEnd = Math.max(maxEnd, i * 0.22 + 0.85);
+      });
+    }
+
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, Math.ceil(maxEnd * 1000) + 150);
+
     if ('vibrate' in navigator) {
       navigator.vibrate([180, 100, 180]);
     }

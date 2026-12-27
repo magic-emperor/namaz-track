@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Bell } from 'lucide-react';
-import type { NotifAccent, NotificationPrefs } from '../types';
-import { NOTIF_ACCENT_HEX } from '../hooks/useNotificationPrefs';
+import { ArrowLeft, Bell, Volume2 } from 'lucide-react';
+import type { NotifAccent, NotifSound, NotificationPrefs } from '../types';
+import { NOTIF_ACCENT_HEX, NOTIF_SOUND_OPTIONS } from '../hooks/useNotificationPrefs';
 import {
   canUseBrowserNotifications,
   playGentleAlarmChime,
@@ -107,7 +107,65 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
       {/* Content & Sound */}
       <section className="card divide-y divide-[var(--border)] px-4 py-1">
         {toggleRow('showPreview', 'Show message preview', 'Display quote/chat text inside the banner')}
-        {toggleRow('soundEnabled', 'Play gentle chime', 'Soft 3-note tone for alarms & alerts')}
+        <div className="py-3">
+          <label className="flex cursor-pointer items-center justify-between gap-3">
+            <div>
+              <div className="text-[14px] font-semibold text-[var(--text)]">Play notification sound</div>
+              <div className="text-[12px] text-[var(--text-muted)]">Choose from 3 gentle tones for alarms &amp; alerts</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={prefs.soundEnabled}
+              onChange={(e) => onUpdate({ soundEnabled: e.target.checked })}
+              className="h-5 w-5 shrink-0 rounded accent-[var(--accent)]"
+            />
+          </label>
+
+          {prefs.soundEnabled && (
+            <div className="mt-3 space-y-2">
+              {NOTIF_SOUND_OPTIONS.map((opt) => {
+                const active = prefs.soundTone === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      onUpdate({ soundTone: opt.id as NotifSound });
+                      playGentleAlarmChime(opt.id);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-[12px] border px-3 py-2.5 text-left transition"
+                    style={
+                      active
+                        ? {
+                            borderColor: 'var(--accent)',
+                            backgroundColor: 'var(--accent-soft)',
+                          }
+                        : {
+                            borderColor: 'var(--border)',
+                            backgroundColor: 'var(--bg)',
+                          }
+                    }
+                  >
+                    <div>
+                      <div className="text-[13px] font-semibold text-[var(--text)]">{opt.label}</div>
+                      <div className="text-[11.5px] text-[var(--text-muted)]">{opt.desc}</div>
+                    </div>
+                    <span
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                      style={{
+                        backgroundColor: active ? 'var(--accent)' : 'var(--surface)',
+                        color: active ? 'var(--accent-contrast)' : 'var(--text-muted)',
+                      }}
+                      aria-hidden="true"
+                    >
+                      <Volume2 className="h-4 w-4" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Appearance & Color Customizer */}
@@ -218,7 +276,7 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
         <button
           type="button"
           onClick={() => {
-            if (prefs.soundEnabled) playGentleAlarmChime();
+            if (prefs.soundEnabled) playGentleAlarmChime(prefs.soundTone);
             onSendPreviewToast(
               'New Quote · Test',
               prefs.showPreview ? 'For indeed, with hardship comes ease. (94:6)' : 'Open to view'

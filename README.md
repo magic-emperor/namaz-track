@@ -15,7 +15,7 @@ A calm, offline-ready Islamic daily Salah, Tahajjud, Sadqah, Quran & community P
 - **Daily Reminder** card at the very top (random Quranic verse or Islamic reminder with shuffle & bookmark).
 - **Signature Day Arc** showing all 5 daily prayers (`Fajr`, `Dhuhr`, `Asr`, `Maghrib`, `Isha`) turning gold as completed, with big centered percentage & count.
 - **12-Hour Next-Salah Countdown Timer** ticking every second in **AM/PM** format.
-  - Set times manually with our custom **12-hour AM/PM picker**, auto-fill by **any city/town worldwide** (OpenStreetMap Nominatim + Aladhan Karachi method), or tap **Use GPS**.
+  - Set times manually with our custom **12-hour AM/PM picker**, or tap **Auto-fill times** to fetch via GPS (with automatic fallback to your typed city/town name using OpenStreetMap Nominatim + Aladhan Karachi method).
 - **Salah Checklist with Prayed Timestamp** — tapping **Done** records the exact current 12-hour time (`Done · 5:24 PM`).
 - **Tahajjud Night Card** — deep forest card (`I prayed it` / `Not last night`), tracked separately from your 5 fard prayers.
 - **Periods & Excused Days Pointer** — single-tap `Mark today as excused` plus a multi-day **period date range picker**. Excused days keep streaks safe and carry no Sadqah charge.

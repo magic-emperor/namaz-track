@@ -14,6 +14,7 @@ import {
 import { toLocalISO } from '../lib/dates';
 
 const DEMO_PLANNER_KEY = 'journey-demo-planner-v1';
+const ALARM_FADE_MS = 650;
 
 interface ActiveAlarm {
   id: string;
@@ -33,6 +34,8 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
   const [plans, setPlans] = useState<DailyPlan[]>([]);
   const [nextPrayer, setNextPrayer] = useState<NextPrayerInfo>(() => getNextPrayer(DEFAULT_SCHEDULE));
   const [activeAlarm, setActiveAlarm] = useState<ActiveAlarm | null>(null);
+  const [alarmClosing, setAlarmClosing] = useState(false);
+  const alarmRemoveTimerRef = useRef<number | null>(null);
   const [prayerAlarmsEnabled, setPrayerAlarmsEnabled] = useState<boolean>(() => {
     try {
       return localStorage.getItem('journey-prayer-alarms') !== '0';
@@ -122,8 +125,9 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
             firedKeysRef.current.add(fireKey);
             if (notifPrefs.dailyAlarms) {
               const t12 = format12Hour(plan.alarm_time);
+              setAlarmClosing(false);
               setActiveAlarm({ id: plan.id, title: plan.title, time12h: t12, kind: 'plan' });
-              if (notifPrefs.soundEnabled) playGentleAlarmChime();
+              if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
               sendBrowserNotification('Journey Alarm', `${plan.title} (${t12})`);
             }
           }
@@ -145,8 +149,9 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
             if (!firedKeysRef.current.has(fireKey)) {
               firedKeysRef.current.add(fireKey);
               const t12 = format12Hour(time);
+              setAlarmClosing(false);
               setActiveAlarm({ id: fireKey, title: `${name} time`, time12h: t12, kind: 'prayer' });
-              if (notifPrefs.soundEnabled) playGentleAlarmChime();
+              if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
               sendBrowserNotification(`${name} Prayer`, `It is time for ${name} (${t12}).`);
             }
           }
@@ -157,7 +162,7 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [notifPrefs.dailyAlarms, notifPrefs.prayerTimes, notifPrefs.soundEnabled, prayerAlarmsEnabled]);
+  }, [notifPrefs.dailyAlarms, notifPrefs.prayerTimes, notifPrefs.soundEnabled, notifPrefs.soundTone, prayerAlarmsEnabled]);
 
   const togglePrayerAlarms = useCallback((enabled: boolean) => {
     setPrayerAlarmsEnabled(enabled);
@@ -288,13 +293,33 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
     [demoMode]
   );
 
-  const dismissAlarm = useCallback(() => setActiveAlarm(null), []);
+  const dismissAlarm = useCallback(() => {
+    setAlarmClosing(true);
+    if (alarmRemoveTimerRef.current !== null) {
+      window.clearTimeout(alarmRemoveTimerRef.current);
+    }
+    alarmRemoveTimerRef.current = window.setTimeout(() => {
+      setActiveAlarm(null);
+      setAlarmClosing(false);
+      alarmRemoveTimerRef.current = null;
+    }, ALARM_FADE_MS);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (alarmRemoveTimerRef.current !== null) {
+        window.clearTimeout(alarmRemoveTimerRef.current);
+      }
+    },
+    []
+  );
 
   return {
     schedule,
     plans,
     nextPrayer,
     activeAlarm,
+    alarmClosing,
     prayerAlarmsEnabled,
     togglePrayerAlarms,
     saveSchedule,

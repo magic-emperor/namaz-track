@@ -97,6 +97,7 @@ export type TabId =
 
 export type NotifAccent = 'gold' | 'sage' | 'forest' | 'cream' | 'rose';
 export type NotifStyle = 'compact' | 'detailed';
+export type NotifSound = 'chime' | 'bell' | 'breeze';
 
 export interface NotificationPrefs {
   prayerTimes: boolean;
@@ -106,6 +107,7 @@ export interface NotificationPrefs {
   newQuotes: boolean;
   showPreview: boolean;
   soundEnabled: boolean;
+  soundTone: NotifSound;
   accent: NotifAccent;
   style: NotifStyle;
   durationSec: 3 | 5 | 8;
