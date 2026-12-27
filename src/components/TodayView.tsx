@@ -5,6 +5,7 @@ import {
   Bookmark,
   CalendarRange,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -28,12 +29,14 @@ import { countTahajjudNights, formatMoney, getEntry } from '../lib/calculations'
 import { addDays, formatDate, formatHijriDate } from '../lib/dates';
 import { getRandomCombinedQuote } from '../lib/deenContent';
 import {
+  currentHHMM,
   fetchPrayerTimesByCity,
   format12Hour,
   getPrayerTimeKey,
   type NextPrayerInfo,
 } from '../lib/times';
 import { DayArc } from './DayArc';
+import { TimePicker12h } from './TimePicker12h';
 
 interface TodayViewProps {
   today: string;
@@ -112,6 +115,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [scheduleMsg, setScheduleMsg] = useState<string | null>(null);
 
   const [showPlanForm, setShowPlanForm] = useState(false);
+  const [planFilter, setPlanFilter] = useState<'all' | PlanCategory>('all');
+  const [showCompletedPlans, setShowCompletedPlans] = useState(false);
   const [planTitle, setPlanTitle] = useState('');
   const [planCategory, setPlanCategory] = useState<PlanCategory>('prayer');
   const [planTime, setPlanTime] = useState('');
@@ -132,12 +137,21 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const dayPlans = plans
     .filter((p) => p.day === selectedDay)
     .sort((a, b) => (a.alarm_time ?? '99:99').localeCompare(b.alarm_time ?? '99:99'));
+  const filteredPlans =
+    planFilter === 'all' ? dayPlans : dayPlans.filter((p) => p.category === planFilter);
+  const pendingPlans = filteredPlans.filter((p) => !p.completed);
+  const completedPlans = filteredPlans.filter((p) => p.completed);
+  const totalDonePlans = dayPlans.filter((p) => p.completed).length;
 
   const togglePrayer = (index: number) => {
     onUpdateEntry(selectedDay, (draft) => {
       const next = draft.p ? [...draft.p] : [0, 0, 0, 0, 0];
-      next[index] = next[index] ? 0 : 1;
+      const nextTimes = draft.pt ? [...draft.pt] : [null, null, null, null, null];
+      const willBeDone = !next[index];
+      next[index] = willBeDone ? 1 : 0;
+      nextTimes[index] = willBeDone ? currentHHMM() : null;
       draft.p = next;
+      draft.pt = nextTimes;
     });
   };
 
@@ -400,24 +414,19 @@ export const TodayView: React.FC<TodayViewProps> = ({
               {fetchingTimes ? 'Fetching times…' : 'Auto-fill prayer times by city'}
             </button>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-2.5">
               {PRAYERS.map((name) => {
                 const key = getPrayerTimeKey(name);
                 return (
-                  <label key={name} className="block">
-                    <span className="text-[12px]" style={{ color: 'var(--night-muted)' }}>
-                      {name} ({format12Hour(draftSchedule[key])})
-                    </span>
-                    <input
-                      type="time"
-                      value={draftSchedule[key]}
-                      onChange={(e) =>
-                        setDraftSchedule((prev) => ({ ...prev, [key]: e.target.value }))
-                      }
-                      className="mt-0.5 w-full rounded-[10px] border bg-transparent px-2.5 py-1.5 text-[13px]"
-                      style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
-                    />
-                  </label>
+                  <TimePicker12h
+                    key={name}
+                    label={name}
+                    value={draftSchedule[key]}
+                    darkSurface
+                    onChange={(hhmm) =>
+                      setDraftSchedule((prev) => ({ ...prev, [key]: hhmm }))
+                    }
+                  />
                 );
               })}
             </div>
@@ -535,8 +544,21 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   <div className="text-[12px] text-[var(--text-muted)] tabular-nums">{time12}</div>
                 </div>
               </div>
-              <span className="text-[13px] text-[var(--text-muted)]">
-                {excused ? 'Excused' : done ? 'Done' : 'Not yet'}
+              <span className="text-right text-[13px] text-[var(--text-muted)]">
+                {excused ? (
+                  'Excused'
+                ) : done ? (
+                  <>
+                    <span className="font-semibold text-[var(--accent)]">Done</span>
+                    {entry.pt?.[idx] && (
+                      <span className="block text-[11px] tabular-nums opacity-80">
+                        {format12Hour(entry.pt[idx])}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  'Not yet'
+                )}
               </span>
             </button>
           );
@@ -735,18 +757,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 );
               })}
             </div>
-            <label className="block">
-              <span className="text-[12px] text-[var(--text-muted)]">
-                Time (12-hour format{planTime ? `: ${format12Hour(planTime)}` : ''})
-              </span>
-              <input
-                type="time"
-                value={planTime}
-                onChange={(e) => setPlanTime(e.target.value)}
-                aria-label="Alarm time"
-                className="field mt-1 text-[14px]"
-              />
-            </label>
+            <TimePicker12h
+              label="Alarm time (12-hour AM / PM)"
+              value={planTime}
+              onChange={setPlanTime}
+              allowClear
+            />
             <label className="flex items-center justify-between text-[13px] text-[var(--text-muted)]">
               <span>
                 Ring alarm{planTime ? ` at ${format12Hour(planTime)}` : ' (pick a time)'}
@@ -769,79 +785,163 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </form>
         )}
 
+        {/* Scalable progress & category filter when list grows */}
+        {dayPlans.length > 0 && (
+          <div className="mb-3 space-y-2">
+            <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
+              <span className="tabular-nums">
+                {totalDonePlans} of {dayPlans.length} completed
+              </span>
+              <span className="tabular-nums font-semibold text-[var(--accent)]">
+                {Math.round((totalDonePlans / dayPlans.length) * 100)}%
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]">
+              <div
+                className="h-full rounded-full transition-all"
+                style={{
+                  width: `${(totalDonePlans / dayPlans.length) * 100}%`,
+                  backgroundColor: 'var(--accent)',
+                }}
+              />
+            </div>
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {(['all', 'prayer', 'quran', 'work', 'personal'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setPlanFilter(cat)}
+                  className="rounded-full border px-2.5 py-1 text-[11px] font-semibold capitalize"
+                  style={
+                    planFilter === cat
+                      ? {
+                          backgroundColor: 'var(--accent)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent-contrast)',
+                        }
+                      : {
+                          backgroundColor: 'var(--bg)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--text-muted)',
+                        }
+                  }
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {dayPlans.length === 0 ? (
           <p className="py-2 text-[13px] text-[var(--text-muted)]">
             No notes or alarms yet for this day.
           </p>
         ) : (
-          <ul className="divide-y divide-[var(--border)]">
-            {dayPlans.map((plan) => (
-              <li key={plan.id} className="flex items-center justify-between gap-2 py-2.5">
-                <button
-                  type="button"
-                  onClick={() => void onTogglePlanDone(plan)}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                >
-                  <span
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2"
-                    style={
-                      plan.completed
-                        ? {
-                            borderColor: 'var(--accent)',
-                            backgroundColor: 'var(--accent)',
-                            color: 'var(--accent-contrast)',
-                          }
-                        : {
-                            borderColor: 'var(--accent)',
-                            color: 'transparent',
-                          }
-                    }
-                  >
-                    <Check className="h-3.5 w-3.5 stroke-[3]" />
-                  </span>
-                  <div className="min-w-0">
-                    <div
-                      className={`truncate text-[14px] font-semibold ${
-                        plan.completed ? 'line-through opacity-55' : ''
-                      }`}
-                    >
-                      {plan.title}
-                    </div>
-                    <div className="text-[12px] text-[var(--text-muted)]">
-                      {PLAN_CATEGORY_LABEL[plan.category]}
-                      {plan.alarm_time ? ` · ${format12Hour(plan.alarm_time)}` : ''}
-                    </div>
-                  </div>
-                </button>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {plan.alarm_time && (
+          <div className="space-y-2">
+            {pendingPlans.length > 0 && (
+              <ul className="divide-y divide-[var(--border)]">
+                {pendingPlans.map((plan) => (
+                  <li key={plan.id} className="flex items-center justify-between gap-2 py-2.5">
                     <button
                       type="button"
-                      onClick={() => void onTogglePlanAlarm(plan)}
-                      aria-label={plan.alarm_enabled ? 'Disable alarm' : 'Enable alarm'}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--accent-soft)]"
-                      style={plan.alarm_enabled ? { color: 'var(--gold)' } : undefined}
+                      onClick={() => void onTogglePlanDone(plan)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
                     >
-                      {plan.alarm_enabled ? (
-                        <Bell className="h-3.5 w-3.5" />
-                      ) : (
-                        <BellOff className="h-3.5 w-3.5" />
-                      )}
+                      <span
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2"
+                        style={{ borderColor: 'var(--accent)', color: 'transparent' }}
+                      >
+                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate text-[14px] font-semibold">{plan.title}</div>
+                        <div className="text-[12px] text-[var(--text-muted)]">
+                          {PLAN_CATEGORY_LABEL[plan.category]}
+                          {plan.alarm_time ? ` · ${format12Hour(plan.alarm_time)}` : ''}
+                        </div>
+                      </div>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    aria-label="Delete plan"
-                    onClick={() => void onDeletePlan(plan.id)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      {plan.alarm_time && (
+                        <button
+                          type="button"
+                          onClick={() => void onTogglePlanAlarm(plan)}
+                          aria-label={plan.alarm_enabled ? 'Disable alarm' : 'Enable alarm'}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--accent-soft)]"
+                          style={plan.alarm_enabled ? { color: 'var(--gold)' } : undefined}
+                        >
+                          {plan.alarm_enabled ? (
+                            <Bell className="h-3.5 w-3.5" />
+                          ) : (
+                            <BellOff className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label="Delete plan"
+                        onClick={() => void onDeletePlan(plan.id)}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {completedPlans.length > 0 && (
+              <div className="border-t border-[var(--border)] pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCompletedPlans((v) => !v)}
+                  className="flex w-full items-center justify-between py-1 text-[12px] font-semibold text-[var(--text-muted)]"
+                >
+                  <span>Completed ({completedPlans.length})</span>
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform ${
+                      showCompletedPlans ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {showCompletedPlans && (
+                  <ul className="divide-y divide-[var(--border)]">
+                    {completedPlans.map((plan) => (
+                      <li key={plan.id} className="flex items-center justify-between gap-2 py-2">
+                        <button
+                          type="button"
+                          onClick={() => void onTogglePlanDone(plan)}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left opacity-65"
+                        >
+                          <span
+                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
+                            style={{
+                              backgroundColor: 'var(--accent)',
+                              color: 'var(--accent-contrast)',
+                            }}
+                          >
+                            <Check className="h-3 w-3 stroke-[3]" />
+                          </span>
+                          <span className="truncate text-[13.5px] line-through">{plan.title}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Delete plan"
+                          onClick={() => void onDeletePlan(plan.id)}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--danger)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
         )}
       </section>
     </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import type { ChatKind, ChatMessage, SharedQuote } from '../types';
+import type { ChatKind, ChatMessage, NotificationPrefs, SharedQuote } from '../types';
 import { supabase } from '../lib/supabase';
 import {
   compressImage,
@@ -24,9 +24,10 @@ interface UseChatParams {
   senderName: string;
   demoMode: boolean;
   isChatOpen: boolean;
+  notifPrefs: NotificationPrefs;
 }
 
-export function useChat({ user, senderName, demoMode, isChatOpen }: UseChatParams) {
+export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: UseChatParams) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sharedQuotes, setSharedQuotes] = useState<SharedQuote[]>([]);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
@@ -35,13 +36,16 @@ export function useChat({ user, senderName, demoMode, isChatOpen }: UseChatParam
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [uploading, setUploading] = useState<boolean>(false);
 
-  const showToast = useCallback((title: string, body: string) => {
-    const notice = { id: String(Date.now()), title, body };
-    setToast(notice);
-    window.setTimeout(() => {
-      setToast((prev) => (prev?.id === notice.id ? null : prev));
-    }, 4500);
-  }, []);
+  const showToast = useCallback(
+    (title: string, body: string, durationSec?: number) => {
+      const notice = { id: String(Date.now()), title, body };
+      setToast(notice);
+      window.setTimeout(() => {
+        setToast((prev) => (prev?.id === notice.id ? null : prev));
+      }, (durationSec ?? notifPrefs.durationSec) * 1000);
+    },
+    [notifPrefs.durationSec]
+  );
 
   const loadSignedUrlsFor = useCallback(async (items: ChatMessage[]) => {
     const missing = items.filter((m) => m.media_path);
@@ -143,21 +147,23 @@ export function useChat({ user, senderName, demoMode, isChatOpen }: UseChatParam
           }
           if (msg.sender_id !== user.id) {
             if (!isChatOpen) setUnreadChat((c) => c + 1);
-            const preview =
-              msg.kind === 'photo'
-                ? 'Sent a photo'
-                : msg.kind === 'video'
-                ? 'Sent a video'
-                : msg.kind === 'voice'
-                ? 'Sent a voice note'
-                : msg.body;
-            const title =
-              msg.kind === 'question'
-                ? `New question from ${msg.sender_name}`
-                : `${msg.sender_name}`;
-            showToast(title, preview);
-            playGentleAlarmChime();
-            sendBrowserNotification(title, preview);
+            const isQ = msg.kind === 'question';
+            const shouldNotify = isQ ? notifPrefs.deenQuestions : notifPrefs.chatMessages;
+            if (shouldNotify) {
+              const rawPreview =
+                msg.kind === 'photo'
+                  ? 'Sent a photo'
+                  : msg.kind === 'video'
+                  ? 'Sent a video'
+                  : msg.kind === 'voice'
+                  ? 'Sent a voice note'
+                  : msg.body;
+              const preview = notifPrefs.showPreview ? rawPreview : 'Open to view';
+              const title = isQ ? `New question from ${msg.sender_name}` : `${msg.sender_name}`;
+              showToast(title, preview);
+              if (notifPrefs.soundEnabled) playGentleAlarmChime();
+              sendBrowserNotification(title, preview);
+            }
           }
         }
       )
@@ -177,8 +183,12 @@ export function useChat({ user, senderName, demoMode, isChatOpen }: UseChatParam
           setSharedQuotes((prev) => (prev.some((x) => x.id === q.id) ? prev : [q, ...prev]));
           if (q.author_id !== user.id) {
             setUnreadQuotes((c) => c + 1);
-            showToast(`New quote from ${q.author_name}`, q.text);
-            sendBrowserNotification(`New quote from ${q.author_name}`, q.text);
+            if (notifPrefs.newQuotes) {
+              const body = notifPrefs.showPreview ? q.text : 'Tap to read';
+              showToast(`New quote from ${q.author_name}`, body);
+              if (notifPrefs.soundEnabled) playGentleAlarmChime();
+              sendBrowserNotification(`New quote from ${q.author_name}`, body);
+            }
           }
         }
       )
@@ -187,7 +197,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen }: UseChatParam
     return () => {
       void client.removeChannel(channel);
     };
-  }, [demoMode, isChatOpen, showToast, user]);
+  }, [demoMode, isChatOpen, notifPrefs, showToast, user]);
 
   const persistDemo = (nextMsgs: ChatMessage[], nextQuotes: SharedQuote[]) => {
     if (!demoMode) return;
@@ -408,6 +418,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen }: UseChatParam
     unreadQuotes,
     clearUnreadQuotes: () => setUnreadQuotes(0),
     toast,
+    showToast,
     dismissToast: () => setToast(null),
     uploading,
     totalStorageBytes,

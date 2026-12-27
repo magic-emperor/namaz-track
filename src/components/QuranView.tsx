@@ -6,6 +6,8 @@ import {
   ChevronRight,
   Headphones,
   Loader2,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   Search,
@@ -17,6 +19,7 @@ import {
 import type { QuranLog, QuranProgress, SavedQuote } from '../types';
 import { BEST_QURAN_VERSES, POPULAR_SURAHS } from '../lib/deenContent';
 import { formatDate } from '../lib/dates';
+import type { AudioAyah, AudioMode } from '../hooks/useQuranAudio';
 
 interface SurahMeta {
   number: number;
@@ -28,38 +31,46 @@ interface SurahMeta {
 }
 
 interface PageAyah {
-  number: number; // global 1..6236
+  number: number;
   numberInSurah: number;
   juz: number;
   surahNumber: number;
   surahNameArabic: string;
   surahNameEnglish: string;
   arabic: string;
-  english: string; // Official Hilali & Muhsin Khan (The Noble Qur'an)
-  urdu: string; // Official Fateh Muhammad Jalandhry
-  hindi: string; // Official Suhel Farooq Khan & Nadwi
-}
-
-interface AudioAyah {
-  number: number;
-  numberInSurah: number;
-  arabic: string;
   english: string;
   urdu: string;
-  arabicAudio: string;
-  englishAudio: string;
-  urduAudio: string;
+  hindi: string;
 }
 
 type ReadLang = 'arabic' | 'english' | 'both' | 'urdu' | 'hindi';
-type AudioMode = 'arabic' | 'english' | 'ar-en' | 'urdu' | 'ar-ur';
+
+interface QuranAudioController {
+  surahNum: number;
+  surahName: string;
+  surahArabic: string;
+  reciter: string;
+  audioMode: AudioMode;
+  ayahs: AudioAyah[];
+  currentAyah: AudioAyah | null;
+  playingIdx: number;
+  playingLang: 'arabic' | 'english' | 'urdu';
+  isPlaying: boolean;
+  loading: boolean;
+  error: string | null;
+  loadSurah: (num: number, reciterId: string, nameEn?: string, nameAr?: string) => Promise<void>;
+  playSegment: (idx: number, lang: 'arabic' | 'english' | 'urdu') => void;
+  togglePlay: () => void;
+  switchMode: (mode: AudioMode) => void;
+  stepAyah: (delta: number) => void;
+}
 
 interface QuranViewProps {
   today: string;
   progress: QuranProgress;
   quranLogs: QuranLog[];
   savedQuotes: SavedQuote[];
-  onUpdateProgress: (patch: Partial<QuranProgress>) => Promise<void>;
+  audio: QuranAudioController;
   onAddQuranLog: (input: {
     day: string;
     surah: string;
@@ -102,8 +113,24 @@ function toArabicDigits(n: number): string {
 
 function stripLeadingBismillah(text: string, surahNumber: number, ayahNumber: number): string {
   if (surahNumber === 1 || surahNumber === 9 || ayahNumber !== 1) return text;
-  // api.alquran.cloud prepends bismillah to ayah 1 of surahs 2..114 (except 9)
   return text.replace(/^بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ\s*/, '').trim();
+}
+
+async function fetchPageEdition(pageNum: number, edition: string) {
+  const res = await fetch(`https://api.alquran.cloud/v1/page/${pageNum}/${edition}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = (await res.json()) as {
+    data?: {
+      ayahs?: Array<{
+        number: number;
+        numberInSurah: number;
+        juz: number;
+        text: string;
+        surah: { number: number; name: string; englishName: string };
+      }>;
+    };
+  };
+  return json.data?.ayahs ?? [];
 }
 
 export const QuranView: React.FC<QuranViewProps> = ({
@@ -111,7 +138,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
   progress,
   quranLogs,
   savedQuotes,
-  onUpdateProgress,
+  audio,
   onAddQuranLog,
   onDeleteQuranLog,
   onToggleSaveItem,
@@ -138,33 +165,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const [surahSearch, setSurahSearch] = useState('');
   const [turnAnim, setTurnAnim] = useState<'rtl' | 'ltr' | null>(null);
   const [fontScale, setFontScale] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const pageCacheRef = useRef<Map<number, PageAyah[]>>(new Map());
   const touchStartXRef = useRef<number>(0);
   const touchStartYRef = useRef<number>(0);
-
-  // ================= LISTEN MODE (Full Dual-Language Audio Player) =================
-  const [audioSurahNum, setAudioSurahNum] = useState<number>(progress.last_surah || 1);
-  const [audioMode, setAudioMode] = useState<AudioMode>('ar-en');
-  const [audioAyahs, setAudioAyahs] = useState<AudioAyah[]>([]);
-  const [loadingAudio, setLoadingAudio] = useState(false);
-  const [audioError, setAudioError] = useState<string | null>(null);
-  const [playingIdx, setPlayingIdx] = useState<number>(0);
-  const [playingLang, setPlayingLang] = useState<'arabic' | 'english' | 'urdu'>('arabic');
-  const [isPlaying, setIsPlaying] = useState(false);
-  const audioElRef = useRef<HTMLAudioElement | null>(null);
-  const audioStateRef = useRef({
-    idx: 0,
-    lang: 'arabic' as 'arabic' | 'english' | 'urdu',
-    mode: 'ar-en' as AudioMode,
-    list: [] as AudioAyah[],
-  });
-  audioStateRef.current = {
-    idx: playingIdx,
-    lang: playingLang,
-    mode: audioMode,
-    list: audioAyahs,
-  };
 
   // ================= NOTES TAB =================
   const [surahInput, setSurahInput] = useState('');
@@ -180,7 +185,6 @@ export const QuranView: React.FC<QuranViewProps> = ({
     [savedQuotes]
   );
 
-  // Load 114 Surah metadata list once
   useEffect(() => {
     fetch('https://api.alquran.cloud/v1/surah')
       .then((r) => r.json())
@@ -190,14 +194,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
       .catch(() => {});
   }, []);
 
-  // Cleanup audio on unmount
-  useEffect(() => {
-    return () => {
-      audioElRef.current?.pause();
-    };
-  }, []);
-
-  // Fetch Mushaf Page (1..604) with verified official editions ONLY
+  // Fixed fetch: Al-Quran Cloud `/page/{num}/{edition}` supports ONE edition per call
   const loadMushafPage = useCallback(async (num: number) => {
     const clamped = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, num));
     setPageNum(clamped);
@@ -217,25 +214,27 @@ export const QuranView: React.FC<QuranViewProps> = ({
     setLoadingPage(true);
     setPageError(null);
     try {
-      const res = await fetch(
-        `https://api.alquran.cloud/v1/page/${clamped}/editions/quran-uthmani,en.hilali,ur.jalandhry,hi.hindi`
-      );
-      if (!res.ok) throw new Error('Could not load this Quran page.');
-      const json = (await res.json()) as {
-        data?: Array<{
-          ayahs: Array<{
-            number: number;
-            numberInSurah: number;
-            juz: number;
-            text: string;
-            surah: { number: number; name: string; englishName: string };
-          }>;
-        }>;
-      };
-      const editions = json.data;
-      if (!editions || editions.length < 4) throw new Error('Incomplete page data received.');
+      const [arRes, enRes, urRes, hiRes] = await Promise.allSettled([
+        fetchPageEdition(clamped, 'quran-uthmani'),
+        fetchPageEdition(clamped, 'en.hilali'),
+        fetchPageEdition(clamped, 'ur.jalandhry'),
+        fetchPageEdition(clamped, 'hi.hindi'),
+      ]);
 
-      const merged: PageAyah[] = editions[0].ayahs.map((ar, i) => ({
+      const arList = arRes.status === 'fulfilled' ? arRes.value : [];
+      if (arList.length === 0) {
+        throw new Error('Could not load this Quran page. Please check your internet connection.');
+      }
+
+      const enList = enRes.status === 'fulfilled' ? enRes.value : [];
+      const urList = urRes.status === 'fulfilled' ? urRes.value : [];
+      const hiList = hiRes.status === 'fulfilled' ? hiRes.value : [];
+
+      const enByNum = new Map(enList.map((a) => [a.number, a.text]));
+      const urByNum = new Map(urList.map((a) => [a.number, a.text]));
+      const hiByNum = new Map(hiList.map((a) => [a.number, a.text]));
+
+      const merged: PageAyah[] = arList.map((ar) => ({
         number: ar.number,
         numberInSurah: ar.numberInSurah,
         juz: ar.juz,
@@ -243,9 +242,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
         surahNameArabic: ar.surah.name,
         surahNameEnglish: ar.surah.englishName,
         arabic: ar.text,
-        english: editions[1].ayahs[i]?.text ?? '',
-        urdu: editions[2].ayahs[i]?.text ?? '',
-        hindi: editions[3].ayahs[i]?.text ?? '',
+        english: enByNum.get(ar.number) ?? '',
+        urdu: urByNum.get(ar.number) ?? '',
+        hindi: hiByNum.get(ar.number) ?? '',
       }));
 
       pageCacheRef.current.set(clamped, merged);
@@ -261,25 +260,37 @@ export const QuranView: React.FC<QuranViewProps> = ({
     if (tab === 'read') void loadMushafPage(pageNum);
   }, [loadMushafPage, pageNum, tab]);
 
+  useEffect(() => {
+    if (tab === 'listen' && audio.ayahs.length === 0) {
+      const meta = surahs.find((s) => s.number === (progress.last_surah || 1));
+      void audio.loadSurah(
+        progress.last_surah || 1,
+        progress.reciter || 'ar.alafasy',
+        meta?.englishName,
+        meta?.name
+      );
+    }
+  }, [audio, progress.last_surah, progress.reciter, surahs, tab]);
+
   const isRtlReading = readLang === 'arabic' || readLang === 'urdu';
 
   const goToPage = (target: number, direction: 'next' | 'prev') => {
     const clamped = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, target));
     if (clamped === pageNum) return;
-    // Slide animation matches real book direction
-    if (isRtlReading) {
-      setTurnAnim(direction === 'next' ? 'rtl' : 'ltr');
-    } else {
-      setTurnAnim(direction === 'next' ? 'ltr' : 'rtl');
-    }
+    setTurnAnim(
+      isRtlReading
+        ? direction === 'next'
+          ? 'rtl'
+          : 'ltr'
+        : direction === 'next'
+        ? 'ltr'
+        : 'rtl'
+    );
     window.setTimeout(() => setTurnAnim(null), 260);
     setPageNum(clamped);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!isFullscreen) window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // EXACT swipe directions requested by the user:
-  // Arabic / Urdu (RTL Quran): swipe LEFT → RIGHT (dx > 0) = NEW next page, swipe RIGHT → LEFT (dx < 0) = OLD previous page
-  // English / Both / Hindi (LTR book): swipe RIGHT → LEFT (dx < 0) = NEW next page, swipe LEFT → RIGHT (dx > 0) = OLD previous page
   const handlePageTouchStart = (e: React.TouchEvent) => {
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
@@ -312,131 +323,6 @@ export const QuranView: React.FC<QuranViewProps> = ({
     }
   };
 
-  // ================= LISTEN MODE FETCH & PLAYBACK =================
-  const loadAudioSurah = useCallback(async (surahNum: number, reciterId: string) => {
-    audioElRef.current?.pause();
-    setIsPlaying(false);
-    setPlayingIdx(0);
-    setLoadingAudio(true);
-    setAudioError(null);
-    setAudioSurahNum(surahNum);
-
-    try {
-      const res = await fetch(
-        `https://api.alquran.cloud/v1/surah/${surahNum}/editions/quran-uthmani,en.hilali,ur.jalandhry,${reciterId},en.walk,ur.khan`
-      );
-      if (!res.ok) throw new Error('Could not load audio for this Surah.');
-      const json = (await res.json()) as {
-        data?: Array<{
-          ayahs: Array<{ number: number; numberInSurah: number; text: string; audio?: string }>;
-        }>;
-      };
-      const ed = json.data;
-      if (!ed || ed.length < 6) throw new Error('Incomplete audio data received.');
-
-      const list: AudioAyah[] = ed[0].ayahs.map((ar, i) => ({
-        number: ar.number,
-        numberInSurah: ar.numberInSurah,
-        arabic: ar.text,
-        english: ed[1].ayahs[i]?.text ?? '',
-        urdu: ed[2].ayahs[i]?.text ?? '',
-        arabicAudio: ed[3].ayahs[i]?.audio ?? '',
-        englishAudio:
-          ed[4].ayahs[i]?.audio ||
-          `https://cdn.islamic.network/quran/audio/128/en.walk/${ar.number}.mp3`,
-        urduAudio:
-          ed[5].ayahs[i]?.audio ||
-          `https://cdn.islamic.network/quran/audio/64/ur.khan/${ar.number}.mp3`,
-      }));
-
-      setAudioAyahs(list);
-      void onUpdateProgress({ last_surah: surahNum, reciter: reciterId });
-    } catch (e) {
-      setAudioError(e instanceof Error ? e.message : 'Unable to load audio.');
-    } finally {
-      setLoadingAudio(false);
-    }
-  }, [onUpdateProgress]);
-
-  useEffect(() => {
-    if (tab === 'listen' && audioAyahs.length === 0) {
-      void loadAudioSurah(audioSurahNum, progress.reciter);
-    }
-  }, [audioAyahs.length, audioSurahNum, loadAudioSurah, progress.reciter, tab]);
-
-  const startAudioSegment = (idx: number, lang: 'arabic' | 'english' | 'urdu') => {
-    const item = audioStateRef.current.list[idx];
-    if (!item) {
-      setIsPlaying(false);
-      return;
-    }
-
-    const src =
-      lang === 'arabic'
-        ? item.arabicAudio
-        : lang === 'english'
-        ? item.englishAudio
-        : item.urduAudio;
-
-    if (!src) {
-      setIsPlaying(false);
-      return;
-    }
-
-    if (!audioElRef.current) {
-      audioElRef.current = new Audio();
-      audioElRef.current.onended = () => {
-        const { idx: curIdx, lang: curLang, mode: curMode, list } = audioStateRef.current;
-        if (curMode === 'ar-en' && curLang === 'arabic') {
-          startAudioSegment(curIdx, 'english');
-        } else if (curMode === 'ar-ur' && curLang === 'arabic') {
-          startAudioSegment(curIdx, 'urdu');
-        } else if (curIdx + 1 < list.length) {
-          const nextLang =
-            curMode === 'english' ? 'english' : curMode === 'urdu' ? 'urdu' : 'arabic';
-          startAudioSegment(curIdx + 1, nextLang);
-        } else {
-          setIsPlaying(false);
-        }
-      };
-      audioElRef.current.onerror = () => setIsPlaying(false);
-    }
-
-    setPlayingIdx(idx);
-    setPlayingLang(lang);
-    audioElRef.current.src = src;
-    setIsPlaying(true);
-    void audioElRef.current.play().catch(() => setIsPlaying(false));
-    void onUpdateProgress({ last_surah: audioSurahNum, last_ayah: item.numberInSurah });
-  };
-
-  const handleTogglePlay = () => {
-    if (isPlaying) {
-      audioElRef.current?.pause();
-      setIsPlaying(false);
-      return;
-    }
-    const desiredLang =
-      audioMode === 'english' ? 'english' : audioMode === 'urdu' ? 'urdu' : playingLang;
-    if (audioElRef.current?.src && playingLang === desiredLang) {
-      void audioElRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
-    } else {
-      startAudioSegment(playingIdx, desiredLang);
-    }
-  };
-
-  const handleAudioModeSwitch = (nextMode: AudioMode) => {
-    setAudioMode(nextMode);
-    if (isPlaying) {
-      const startLang = nextMode === 'english' ? 'english' : nextMode === 'urdu' ? 'urdu' : 'arabic';
-      startAudioSegment(playingIdx, startLang);
-    }
-  };
-
-  const activeAudioMeta = surahs.find((s) => s.number === audioSurahNum);
-  const currentAudioAyah = audioAyahs[playingIdx];
-
-  // Group page ayahs by Surah to render Surah headers & Bismillah cleanly (like Photo 1!)
   const pageGroups = useMemo(() => {
     const groups: Array<{
       surahNumber: number;
@@ -477,6 +363,263 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const totalLoggedPages = quranLogs.reduce((s, l) => s + (l.pages ?? 0), 0);
   const totalLoggedMins = quranLogs.reduce((s, l) => s + (l.minutes ?? 0), 0);
 
+  const mushafContent = (
+    <div
+      onTouchStart={handlePageTouchStart}
+      onTouchEnd={handlePageTouchEnd}
+      className={`mushaf-frame ${
+        turnAnim === 'rtl' ? 'page-turn-rtl' : turnAnim === 'ltr' ? 'page-turn-ltr' : ''
+      }`}
+    >
+      <div className={`mushaf-inner ${isFullscreen ? 'min-h-[calc(100dvh-110px)]' : 'min-h-[460px]'}`}>
+        {loadingPage ? (
+          <div className="flex flex-col items-center justify-center py-28 opacity-70">
+            <Loader2 className="mb-2 h-6 w-6 animate-spin" />
+            <span className="text-[13px]">Loading page {pageNum}…</span>
+          </div>
+        ) : pageError ? (
+          <div className="space-y-3 py-20 text-center text-[13px]">
+            <p style={{ color: 'var(--danger)' }}>{pageError}</p>
+            <button
+              type="button"
+              onClick={() => void loadMushafPage(pageNum)}
+              className="btn-outline px-4 text-[13px]"
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="mb-3 flex items-center justify-between border-b border-[#9ab8a6]/60 pb-2 text-[12px] font-semibold">
+              <span>
+                {readLang === 'arabic' || readLang === 'urdu'
+                  ? pageHeader?.surahNameArabic
+                  : pageHeader?.surahNameEnglish}
+              </span>
+              <span className="tabular-nums opacity-75">
+                {readLang === 'english' ? `Page ${pageNum}` : `صفحة ${toArabicDigits(pageNum)}`}
+              </span>
+              <span>
+                {readLang === 'english'
+                  ? `Juz ${pageHeader?.juz ?? ''}`
+                  : `الجزء ${toArabicDigits(pageHeader?.juz ?? 1)}`}
+              </span>
+            </div>
+
+            <div className="space-y-4">
+              {pageGroups.map((group) => (
+                <div key={`${pageNum}-${group.surahNumber}`}>
+                  {group.startsWithAyah1 && (
+                    <div className="mb-3 text-center">
+                      <div className="rounded-[10px] border border-[#2e6b52]/50 bg-[#2e6b52]/10 px-3 py-1.5">
+                        <span className="font-arabic text-[20px] font-bold">
+                          {readLang === 'english'
+                            ? group.surahNameEnglish
+                            : group.surahNameArabic}
+                        </span>
+                      </div>
+                      {group.surahNumber !== 1 && group.surahNumber !== 9 && (
+                        <div dir="rtl" className="font-arabic mt-2.5 text-[22px] leading-relaxed">
+                          {readLang === 'english'
+                            ? 'In the Name of Allah, the Most Gracious, the Most Merciful.'
+                            : BISMILLAH_AR}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {readLang === 'arabic' && (
+                    <p
+                      dir="rtl"
+                      className="font-arabic text-justify leading-[2.3]"
+                      style={{ fontSize: `${Math.round(23 * fontScale)}px` }}
+                    >
+                      {group.ayahs.map((a) => (
+                        <span key={a.number}>
+                          {stripLeadingBismillah(a.arabic, a.surahNumber, a.numberInSurah)}{' '}
+                          <span className="mx-1 inline-block text-[0.78em] text-[#2e6b52] dark:text-[#d9b45f]">
+                            ﴿{toArabicDigits(a.numberInSurah)}﴾
+                          </span>{' '}
+                        </span>
+                      ))}
+                    </p>
+                  )}
+
+                  {readLang === 'english' && (
+                    <div
+                      className="space-y-2.5 text-left leading-[1.75]"
+                      style={{ fontSize: `${Math.round(15 * fontScale)}px` }}
+                    >
+                      {group.ayahs.map((a) => (
+                        <p key={a.number}>
+                          <strong className="mr-1.5 tabular-nums text-[#2e6b52] dark:text-[#d9b45f]">
+                            {a.numberInSurah}.
+                          </strong>
+                          {a.english || 'Translation unavailable for this ayah.'}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {readLang === 'both' && (
+                    <div className="divide-y divide-[#9ab8a6]/45">
+                      {group.ayahs.map((a) => (
+                        <div key={a.number} className="py-3 first:pt-1">
+                          <p
+                            dir="rtl"
+                            className="font-arabic text-right leading-[2.15]"
+                            style={{ fontSize: `${Math.round(22 * fontScale)}px` }}
+                          >
+                            {stripLeadingBismillah(a.arabic, a.surahNumber, a.numberInSurah)}{' '}
+                            <span className="text-[0.75em] text-[#2e6b52] dark:text-[#d9b45f]">
+                              ﴿{toArabicDigits(a.numberInSurah)}﴾
+                            </span>
+                          </p>
+                          <p
+                            className="mt-1.5 text-left leading-[1.65] opacity-90"
+                            style={{ fontSize: `${Math.round(14 * fontScale)}px` }}
+                          >
+                            <strong className="mr-1 tabular-nums text-[#2e6b52] dark:text-[#d9b45f]">
+                              {a.numberInSurah}.
+                            </strong>
+                            {a.english}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {readLang === 'urdu' && (
+                    <div
+                      dir="rtl"
+                      className="space-y-3 text-right leading-[2.1]"
+                      style={{ fontSize: `${Math.round(17 * fontScale)}px` }}
+                    >
+                      {group.ayahs.map((a) => (
+                        <p key={a.number}>
+                          {a.urdu}{' '}
+                          <span className="text-[0.8em] text-[#2e6b52] dark:text-[#d9b45f]">
+                            ({toArabicDigits(a.numberInSurah)})
+                          </span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {readLang === 'hindi' && (
+                    <div
+                      className="space-y-2.5 text-left leading-[1.85]"
+                      style={{ fontSize: `${Math.round(15 * fontScale)}px` }}
+                    >
+                      {group.ayahs.map((a) => (
+                        <p key={a.number}>
+                          <strong className="mr-1.5 tabular-nums text-[#2e6b52] dark:text-[#d9b45f]">
+                            {a.numberInSurah}.
+                          </strong>
+                          {a.hindi}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 flex justify-center border-t border-[#9ab8a6]/50 pt-2.5">
+              <span className="rounded-full border border-[#2e6b52]/50 px-4 py-0.5 text-[12px] font-semibold tabular-nums">
+                {pageNum} / {TOTAL_MUSHAF_PAGES}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  // Fullscreen distraction-free Mushaf reader overlay
+  if (isFullscreen && tab === 'read') {
+    return (
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-[var(--bg)] px-3 py-3">
+        <div className="mx-auto max-w-[560px] space-y-2.5 pb-6">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: 'arabic', label: 'AR' },
+                  { id: 'english', label: 'EN' },
+                  { id: 'both', label: 'AR+EN' },
+                  { id: 'urdu', label: 'اردو' },
+                  { id: 'hindi', label: 'HI' },
+                ] as Array<{ id: ReadLang; label: string }>
+              ).map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => setReadLang(l.id)}
+                  className="rounded-full border px-2.5 py-1 text-[11.5px] font-semibold"
+                  style={
+                    readLang === l.id
+                      ? {
+                          backgroundColor: 'var(--accent)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent-contrast)',
+                        }
+                      : {
+                          backgroundColor: 'var(--surface)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--text-muted)',
+                        }
+                  }
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(false)}
+              aria-label="Exit fullscreen"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+            >
+              <Minimize2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {mushafContent}
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={isRtlReading ? pageNum >= TOTAL_MUSHAF_PAGES : pageNum <= 1}
+              onClick={() =>
+                isRtlReading
+                  ? goToPage(pageNum + 1, 'next')
+                  : goToPage(pageNum - 1, 'prev')
+              }
+              className="btn-outline flex flex-1 items-center justify-center gap-1 text-[13px] disabled:opacity-35"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              {isRtlReading ? 'Next page' : 'Prev page'}
+            </button>
+            <button
+              type="button"
+              disabled={isRtlReading ? pageNum <= 1 : pageNum >= TOTAL_MUSHAF_PAGES}
+              onClick={() =>
+                isRtlReading
+                  ? goToPage(pageNum - 1, 'prev')
+                  : goToPage(pageNum + 1, 'next')
+              }
+              className="btn-outline flex flex-1 items-center justify-center gap-1 text-[13px] disabled:opacity-35"
+            >
+              {isRtlReading ? 'Prev page' : 'Next page'}
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-3 px-5 pt-2 pb-6">
       <div>
@@ -486,7 +629,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
         </span>
       </div>
 
-      {/* Clear 3-tab Switcher: Read Page vs Listen Audio vs My Notes */}
+      {/* Mode Switcher */}
       <div className="grid grid-cols-3 gap-1.5 rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-1">
         {(
           [
@@ -500,13 +643,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
             <button
               key={id}
               type="button"
-              onClick={() => {
-                if (id !== 'listen') {
-                  audioElRef.current?.pause();
-                  setIsPlaying(false);
-                }
-                setTab(id);
-              }}
+              onClick={() => setTab(id)}
               className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-[12px] text-[13px] font-semibold transition-colors"
               style={
                 active
@@ -521,45 +658,55 @@ export const QuranView: React.FC<QuranViewProps> = ({
         })}
       </div>
 
-      {/* ==================== TAB 1: AUTHENTIC MUSHAF READ PAGE ==================== */}
+      {/* ==================== TAB 1: MUSHAF READ PAGE ==================== */}
       {tab === 'read' && (
         <div className="space-y-3">
-          {/* Language Pills — Official Verified Editions ONLY */}
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: 'arabic', label: 'Arabic' },
-                { id: 'english', label: 'English' },
-                { id: 'both', label: 'AR + EN' },
-                { id: 'urdu', label: 'اردو' },
-                { id: 'hindi', label: 'Hindi' },
-              ] as Array<{ id: ReadLang; label: string }>
-            ).map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                onClick={() => setReadLang(l.id)}
-                className="min-h-[36px] rounded-full border px-3 text-[12.5px] font-semibold transition"
-                style={
-                  readLang === l.id
-                    ? {
-                        backgroundColor: 'var(--accent)',
-                        borderColor: 'var(--accent)',
-                        color: 'var(--accent-contrast)',
-                      }
-                    : {
-                        backgroundColor: 'var(--surface)',
-                        borderColor: 'var(--border)',
-                        color: 'var(--text-muted)',
-                      }
-                }
-              >
-                {l.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'arabic', label: 'Arabic' },
+                  { id: 'english', label: 'English' },
+                  { id: 'both', label: 'AR + EN' },
+                  { id: 'urdu', label: 'اردو' },
+                  { id: 'hindi', label: 'Hindi' },
+                ] as Array<{ id: ReadLang; label: string }>
+              ).map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => setReadLang(l.id)}
+                  className="min-h-[34px] rounded-full border px-3 text-[12px] font-semibold transition"
+                  style={
+                    readLang === l.id
+                      ? {
+                          backgroundColor: 'var(--accent)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent-contrast)',
+                        }
+                      : {
+                          backgroundColor: 'var(--surface)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--text-muted)',
+                        }
+                  }
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(true)}
+              aria-label="Fullscreen reading mode"
+              title="Fullscreen"
+              className="flex h-9 w-9 items-center justify-center rounded-[11px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)]"
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
           </div>
 
-          {/* Controls row: Surah picker + Jump to page + Font size */}
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -607,7 +754,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
           </div>
 
           {showSurahJump && (
-            <div className="card p-3 space-y-2 max-h-[300px] overflow-y-auto">
+            <div className="card max-h-[300px] space-y-2 overflow-y-auto p-3">
               <div className="flex items-center gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--bg)] px-3">
                 <input
                   value={surahSearch}
@@ -643,191 +790,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
             </div>
           )}
 
-          {/* Swipe direction hint */}
           <p className="text-center text-[11.5px] text-[var(--text-muted)]">
             {isRtlReading
               ? 'Swipe left → right for next page · right → left for previous'
               : 'Swipe right → left for next page · left → right for previous'}
           </p>
 
-          {/* Ornamental Mushaf Page Frame (matching Photo 1 & Photo 3!) */}
-          <div
-            onTouchStart={handlePageTouchStart}
-            onTouchEnd={handlePageTouchEnd}
-            className={`mushaf-frame ${
-              turnAnim === 'rtl' ? 'page-turn-rtl' : turnAnim === 'ltr' ? 'page-turn-ltr' : ''
-            }`}
-          >
-            <div className="mushaf-inner min-h-[460px]">
-              {loadingPage ? (
-                <div className="flex flex-col items-center justify-center py-28 opacity-70">
-                  <Loader2 className="h-6 w-6 animate-spin mb-2" />
-                  <span className="text-[13px]">Loading page {pageNum}…</span>
-                </div>
-              ) : pageError ? (
-                <div className="py-20 text-center text-[13px]" style={{ color: 'var(--danger)' }}>
-                  {pageError}
-                </div>
-              ) : (
-                <>
-                  {/* Top Ornamental Page Header */}
-                  <div className="mb-3 flex items-center justify-between border-b border-[#9ab8a6]/60 pb-2 text-[12px] font-semibold">
-                    <span>
-                      {readLang === 'arabic' || readLang === 'urdu'
-                        ? pageHeader?.surahNameArabic
-                        : pageHeader?.surahNameEnglish}
-                    </span>
-                    <span className="tabular-nums opacity-75">
-                      {readLang === 'english' ? `Page ${pageNum}` : `صفحة ${toArabicDigits(pageNum)}`}
-                    </span>
-                    <span>
-                      {readLang === 'english'
-                        ? `Juz ${pageHeader?.juz ?? ''}`
-                        : `الجزء ${toArabicDigits(pageHeader?.juz ?? 1)}`}
-                    </span>
-                  </div>
+          {mushafContent}
 
-                  {/* Flowing Surah Groups */}
-                  <div className="space-y-4">
-                    {pageGroups.map((group) => (
-                      <div key={`${pageNum}-${group.surahNumber}`}>
-                        {/* Ornamental Surah Header Banner when Surah begins */}
-                        {group.startsWithAyah1 && (
-                          <div className="mb-3 text-center">
-                            <div className="rounded-[10px] border border-[#2e6b52]/50 bg-[#2e6b52]/10 py-1.5 px-3">
-                              <span className="font-arabic text-[20px] font-bold">
-                                {readLang === 'english'
-                                  ? `${group.surahNameEnglish}`
-                                  : group.surahNameArabic}
-                              </span>
-                            </div>
-                            {group.surahNumber !== 1 && group.surahNumber !== 9 && (
-                              <div
-                                dir="rtl"
-                                className="font-arabic mt-2.5 text-[22px] leading-relaxed"
-                              >
-                                {readLang === 'english'
-                                  ? 'In the Name of Allah, the Most Gracious, the Most Merciful.'
-                                  : BISMILLAH_AR}
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {/* PURE ARABIC MUSHAF FLOW (EXACTLY like Photo 1!) */}
-                        {readLang === 'arabic' && (
-                          <p
-                            dir="rtl"
-                            className="font-arabic text-justify leading-[2.3]"
-                            style={{ fontSize: `${Math.round(23 * fontScale)}px` }}
-                          >
-                            {group.ayahs.map((a) => (
-                              <span key={a.number}>
-                                {stripLeadingBismillah(a.arabic, a.surahNumber, a.numberInSurah)}{' '}
-                                <span className="mx-1 inline-block text-[0.78em] text-[#2e6b52] dark:text-[#d9b45f]">
-                                  ﴿{toArabicDigits(a.numberInSurah)}﴾
-                                </span>{' '}
-                              </span>
-                            ))}
-                          </p>
-                        )}
-
-                        {/* PURE ENGLISH (Hilali & Khan — The Noble Qur'an, Photo 2/3!) */}
-                        {readLang === 'english' && (
-                          <div
-                            className="space-y-2.5 text-left leading-[1.75]"
-                            style={{ fontSize: `${Math.round(15 * fontScale)}px` }}
-                          >
-                            {group.ayahs.map((a) => (
-                              <p key={a.number}>
-                                <strong className="mr-1.5 tabular-nums text-[#2e6b52] dark:text-[#d9b45f]">
-                                  {a.numberInSurah}.
-                                </strong>
-                                {a.english}
-                              </p>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* BOTH: ARABIC + NOBLE QUR'AN HILALI-KHAN (Photo 3!) */}
-                        {readLang === 'both' && (
-                          <div className="divide-y divide-[#9ab8a6]/45">
-                            {group.ayahs.map((a) => (
-                              <div key={a.number} className="py-3 first:pt-1">
-                                <p
-                                  dir="rtl"
-                                  className="font-arabic text-right leading-[2.15]"
-                                  style={{ fontSize: `${Math.round(22 * fontScale)}px` }}
-                                >
-                                  {stripLeadingBismillah(a.arabic, a.surahNumber, a.numberInSurah)}{' '}
-                                  <span className="text-[0.75em] text-[#2e6b52] dark:text-[#d9b45f]">
-                                    ﴿{toArabicDigits(a.numberInSurah)}﴾
-                                  </span>
-                                </p>
-                                <p
-                                  className="mt-1.5 text-left leading-[1.65] opacity-90"
-                                  style={{ fontSize: `${Math.round(14 * fontScale)}px` }}
-                                >
-                                  <strong className="mr-1 tabular-nums text-[#2e6b52] dark:text-[#d9b45f]">
-                                    {a.numberInSurah}.
-                                  </strong>
-                                  {a.english}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* PURE URDU (Official Jalandhry) */}
-                        {readLang === 'urdu' && (
-                          <div
-                            dir="rtl"
-                            className="space-y-3 text-right leading-[2.1]"
-                            style={{ fontSize: `${Math.round(17 * fontScale)}px` }}
-                          >
-                            {group.ayahs.map((a) => (
-                              <p key={a.number}>
-                                {a.urdu}{' '}
-                                <span className="text-[0.8em] text-[#2e6b52] dark:text-[#d9b45f]">
-                                  ({toArabicDigits(a.numberInSurah)})
-                                </span>
-                              </p>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* PURE HINDI */}
-                        {readLang === 'hindi' && (
-                          <div
-                            className="space-y-2.5 text-left leading-[1.85]"
-                            style={{ fontSize: `${Math.round(15 * fontScale)}px` }}
-                          >
-                            {group.ayahs.map((a) => (
-                              <p key={a.number}>
-                                <strong className="mr-1.5 tabular-nums text-[#2e6b52] dark:text-[#d9b45f]">
-                                  {a.numberInSurah}.
-                                </strong>
-                                {a.hindi}
-                              </p>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Bottom Page Number Emblem */}
-                  <div className="mt-4 flex justify-center border-t border-[#9ab8a6]/50 pt-2.5">
-                    <span className="rounded-full border border-[#2e6b52]/50 px-4 py-0.5 text-[12px] font-semibold tabular-nums">
-                      {pageNum} / {TOTAL_MUSHAF_PAGES}
-                    </span>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Page Turn Buttons (Respecting RTL vs LTR direction!) */}
           <div className="flex items-center justify-between gap-2">
             {isRtlReading ? (
               <>
@@ -881,19 +851,18 @@ export const QuranView: React.FC<QuranViewProps> = ({
         </div>
       )}
 
-      {/* ==================== TAB 2: DEDICATED LISTEN AUDIO MODE ==================== */}
+      {/* ==================== TAB 2: BACKGROUND-CAPABLE LISTEN MODE ==================== */}
       {tab === 'listen' && (
         <div className="space-y-3">
-          {/* Audio Language Mode Pills */}
           <div className="flex flex-wrap gap-1.5">
             {AUDIO_MODES.map((m) => (
               <button
                 key={m.id}
                 type="button"
-                onClick={() => handleAudioModeSwitch(m.id)}
+                onClick={() => audio.switchMode(m.id)}
                 className="min-h-[36px] rounded-full border px-3 text-[12px] font-semibold transition"
                 style={
-                  audioMode === m.id
+                  audio.audioMode === m.id
                     ? {
                         backgroundColor: 'var(--accent)',
                         borderColor: 'var(--accent)',
@@ -911,37 +880,37 @@ export const QuranView: React.FC<QuranViewProps> = ({
             ))}
           </div>
 
-          {/* Dedicated Night-Card Audio Player */}
           <section className="night-card p-5 text-center">
             <div
               className="text-[11px] font-semibold uppercase tracking-wider"
               style={{ color: 'var(--gold)' }}
             >
-              Now playing · {playingLang.toUpperCase()}
+              Playing in background · {audio.playingLang.toUpperCase()}
             </div>
             <div dir="rtl" className="font-arabic mt-2 text-[32px] leading-snug" style={{ color: 'var(--night-text)' }}>
-              {activeAudioMeta?.name ?? 'سُورَةُ ٱلْفَاتِحَةِ'}
+              {audio.surahArabic}
             </div>
             <div className="font-display text-[22px]" style={{ color: 'var(--night-text)' }}>
-              {activeAudioMeta?.number ?? audioSurahNum}. {activeAudioMeta?.englishName ?? 'Al-Fatihah'}
+              {audio.surahNum}. {audio.surahName}
             </div>
             <div className="mt-0.5 text-[12px]" style={{ color: 'var(--night-muted)' }}>
-              {currentAudioAyah
-                ? `Ayah ${currentAudioAyah.numberInSurah} of ${audioAyahs.length}`
+              {audio.currentAyah
+                ? `Ayah ${audio.currentAyah.numberInSurah} of ${audio.ayahs.length}`
                 : 'Select a Surah below'}
             </div>
 
-            {/* Arabic Reciter pills */}
-            {(audioMode === 'arabic' || audioMode === 'ar-en' || audioMode === 'ar-ur') && (
+            {(audio.audioMode === 'arabic' || audio.audioMode === 'ar-en' || audio.audioMode === 'ar-ur') && (
               <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
                 {ARABIC_RECITERS.map((r) => (
                   <button
                     key={r.id}
                     type="button"
-                    onClick={() => void loadAudioSurah(audioSurahNum, r.id)}
+                    onClick={() =>
+                      void audio.loadSurah(audio.surahNum, r.id, audio.surahName, audio.surahArabic)
+                    }
                     className="rounded-full border px-2.5 py-1 text-[11px] font-semibold"
                     style={
-                      progress.reciter === r.id
+                      audio.reciter === r.id
                         ? { backgroundColor: 'var(--gold)', borderColor: 'var(--gold)', color: '#0F1612' }
                         : { borderColor: 'var(--night-border)', color: 'var(--night-text)' }
                     }
@@ -952,18 +921,12 @@ export const QuranView: React.FC<QuranViewProps> = ({
               </div>
             )}
 
-            {/* Big Playback Controls */}
             <div className="mt-5 flex items-center justify-center gap-5">
               <button
                 type="button"
                 aria-label="Previous ayah"
-                disabled={playingIdx <= 0}
-                onClick={() =>
-                  startAudioSegment(
-                    playingIdx - 1,
-                    audioMode === 'english' ? 'english' : audioMode === 'urdu' ? 'urdu' : 'arabic'
-                  )
-                }
+                disabled={audio.playingIdx <= 0}
+                onClick={() => audio.stepAyah(-1)}
                 className="flex h-12 w-12 items-center justify-center rounded-full border disabled:opacity-35"
                 style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
               >
@@ -971,33 +934,28 @@ export const QuranView: React.FC<QuranViewProps> = ({
               </button>
               <button
                 type="button"
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-                disabled={loadingAudio || audioAyahs.length === 0}
-                onClick={handleTogglePlay}
+                aria-label={audio.isPlaying ? 'Pause' : 'Play'}
+                disabled={audio.loading || audio.ayahs.length === 0}
+                onClick={audio.togglePlay}
                 className="flex h-16 w-16 items-center justify-center rounded-full disabled:opacity-50"
                 style={{
                   backgroundColor: 'var(--night-active-bg)',
                   color: 'var(--night-active-text)',
                 }}
               >
-                {loadingAudio ? (
+                {audio.loading ? (
                   <Loader2 className="h-6 w-6 animate-spin" />
-                ) : isPlaying ? (
+                ) : audio.isPlaying ? (
                   <Pause className="h-7 w-7 fill-current" />
                 ) : (
-                  <Play className="h-7 w-7 ml-1 fill-current" />
+                  <Play className="ml-1 h-7 w-7 fill-current" />
                 )}
               </button>
               <button
                 type="button"
                 aria-label="Next ayah"
-                disabled={playingIdx >= audioAyahs.length - 1}
-                onClick={() =>
-                  startAudioSegment(
-                    playingIdx + 1,
-                    audioMode === 'english' ? 'english' : audioMode === 'urdu' ? 'urdu' : 'arabic'
-                  )
-                }
+                disabled={audio.playingIdx >= audio.ayahs.length - 1}
+                onClick={() => audio.stepAyah(1)}
                 className="flex h-12 w-12 items-center justify-center rounded-full border disabled:opacity-35"
                 style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
               >
@@ -1005,47 +963,38 @@ export const QuranView: React.FC<QuranViewProps> = ({
               </button>
             </div>
 
-            {audioMode === 'ar-en' && (
-              <p className="mt-3 text-[11.5px]" style={{ color: 'var(--night-muted)' }}>
-                Recites each ayah in Arabic first, then English (Ibrahim Walk) automatically.
-              </p>
-            )}
-            {audioMode === 'ar-ur' && (
-              <p className="mt-3 text-[11.5px]" style={{ color: 'var(--night-muted)' }}>
-                Recites each ayah in Arabic first, then Urdu (Shamshad Ali Khan) automatically.
-              </p>
-            )}
+            <p className="mt-3 text-[11.5px]" style={{ color: 'var(--night-muted)' }}>
+              Keeps playing smoothly even when you switch to Today, Progress, Chat, or lock your phone.
+            </p>
           </section>
 
-          {audioError && (
+          {audio.error && (
             <div className="card p-3.5 text-[13px]" style={{ color: 'var(--danger)' }}>
-              {audioError}
+              {audio.error}
             </div>
           )}
 
-          {/* Current Ayah Live Text */}
-          {currentAudioAyah && (
-            <section className="card p-4 space-y-2.5">
-              {(audioMode === 'arabic' || audioMode === 'ar-en' || audioMode === 'ar-ur') && (
+          {audio.currentAyah && (
+            <section className="card space-y-2.5 p-4">
+              {(audio.audioMode === 'arabic' || audio.audioMode === 'ar-en' || audio.audioMode === 'ar-ur') && (
                 <p dir="rtl" className="font-arabic text-right text-[22px] leading-[2.1] text-[var(--text)]">
-                  {currentAudioAyah.arabic}
+                  {audio.currentAyah.arabic}
                 </p>
               )}
-              {(audioMode === 'english' || audioMode === 'ar-en') && (
+              {(audio.audioMode === 'english' || audio.audioMode === 'ar-en') && (
                 <p className="text-[14px] leading-relaxed text-[var(--text)]">
-                  {currentAudioAyah.english}
+                  {audio.currentAyah.english}
                 </p>
               )}
-              {(audioMode === 'urdu' || audioMode === 'ar-ur') && (
+              {(audio.audioMode === 'urdu' || audio.audioMode === 'ar-ur') && (
                 <p dir="rtl" className="text-right text-[16px] leading-loose text-[var(--text)]">
-                  {currentAudioAyah.urdu}
+                  {audio.currentAyah.urdu}
                 </p>
               )}
             </section>
           )}
 
-          {/* Choose Surah to Listen */}
-          <section className="card p-3 space-y-2 max-h-[300px] overflow-y-auto">
+          <section className="card max-h-[300px] space-y-2 overflow-y-auto p-3">
             <div className="flex items-center gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--bg)] px-3">
               <input
                 value={surahSearch}
@@ -1066,10 +1015,12 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 <button
                   key={s.number}
                   type="button"
-                  onClick={() => void loadAudioSurah(s.number, progress.reciter)}
+                  onClick={() => void audio.loadSurah(s.number, audio.reciter, s.englishName, s.name)}
                   className="flex w-full items-center justify-between py-2.5 text-left text-[13.5px]"
                   style={
-                    s.number === audioSurahNum ? { color: 'var(--accent)', fontWeight: 700 } : undefined
+                    s.number === audio.surahNum
+                      ? { color: 'var(--accent)', fontWeight: 700 }
+                      : undefined
                   }
                 >
                   <span>

@@ -1,14 +1,14 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Bell, ChevronRight, CircleDot, HandHeart, HardDrive, Quote, Settings, Sparkles } from 'lucide-react';
 import type { TabId } from '../types';
 import { formatBytes } from '../lib/media';
-import { canUseBrowserNotifications, requestNotificationPermission } from '../lib/times';
 
 interface MoreViewProps {
   displayName?: string | null;
   sadqahPendingLabel: string;
   unreadQuotes: number;
   totalStorageBytes: number;
+  notifSummary: string;
   onNavigate: (tab: TabId) => void;
 }
 
@@ -19,23 +19,9 @@ export const MoreView: React.FC<MoreViewProps> = ({
   sadqahPendingLabel,
   unreadQuotes,
   totalStorageBytes,
+  notifSummary,
   onNavigate,
 }) => {
-  const [notifStatus, setNotifStatus] = useState<string>(() => {
-    if (!canUseBrowserNotifications()) return 'Not supported in this browser';
-    if (Notification.permission === 'granted') return 'Enabled';
-    if (Notification.permission === 'denied') return 'Blocked in browser settings';
-    return 'Tap to enable alerts';
-  });
-
-  const handleEnableNotifs = async () => {
-    const res = await requestNotificationPermission();
-    if (res === 'granted') setNotifStatus('Enabled');
-    else if (res === 'denied') setNotifStatus('Blocked in browser settings');
-    else if (res === 'unsupported') setNotifStatus('Not supported in this browser');
-    else setNotifStatus('Permission dismissed');
-  };
-
   const usedPercent = Math.min(100, (totalStorageBytes / FREE_STORAGE_BYTES) * 100);
 
   return (
@@ -144,29 +130,23 @@ export const MoreView: React.FC<MoreViewProps> = ({
         </button>
       </section>
 
-      {/* Browser Notifications card */}
-      <section className="card p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <Bell className="mt-0.5 h-5 w-5 text-[var(--gold)]" />
-            <div>
-              <h2 className="font-display text-[19px] leading-tight text-[var(--text)]">
-                Notifications
-              </h2>
-              <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                {notifStatus} · alerts for prayer times, alarms, chats &amp; quotes.
-              </p>
-            </div>
+      {/* Customizable Notifications entry */}
+      <button
+        type="button"
+        onClick={() => onNavigate('notifications')}
+        className="card flex w-full items-center justify-between gap-3 p-4 text-left transition hover:border-[var(--accent)]"
+      >
+        <div className="flex items-start gap-3">
+          <Bell className="mt-0.5 h-5 w-5 text-[var(--gold)]" />
+          <div>
+            <h2 className="font-display text-[19px] leading-tight text-[var(--text)]">
+              Notifications
+            </h2>
+            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">{notifSummary}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleEnableNotifs()}
-            className="shrink-0 rounded-[12px] border border-[var(--accent)] px-3 py-1.5 text-[12px] font-semibold text-[var(--accent)]"
-          >
-            {notifStatus === 'Enabled' ? 'Active' : 'Enable'}
-          </button>
         </div>
-      </section>
+        <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
+      </button>
 
       {/* Free Tier Media Storage Meter */}
       <section className="card p-4">

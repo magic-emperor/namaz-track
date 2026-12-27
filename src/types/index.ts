@@ -24,6 +24,8 @@ export const PRAYER_TIMES_HINT: Record<PrayerName, string> = {
 export interface DayEntry {
   /** 5-element array matching PRAYERS order: 1 = prayed, 0 = not prayed */
   p?: number[];
+  /** Optional 5-element array storing the HH:MM time when each prayer was marked Done */
+  pt?: Array<string | null>;
   /** Excused day (e.g., period): neutral for streak, exempt from Sadqah */
   x?: boolean;
   /** Tahajjud for the night leading into this morning: true = prayed, false = missed, null/undefined = unset */
@@ -90,7 +92,24 @@ export type TabId =
   | 'sadqah'
   | 'quotes'
   | 'tasbih'
+  | 'notifications'
   | 'settings';
+
+export type NotifAccent = 'gold' | 'sage' | 'forest' | 'cream' | 'rose';
+export type NotifStyle = 'compact' | 'detailed';
+
+export interface NotificationPrefs {
+  prayerTimes: boolean;
+  dailyAlarms: boolean;
+  chatMessages: boolean;
+  deenQuestions: boolean;
+  newQuotes: boolean;
+  showPreview: boolean;
+  soundEnabled: boolean;
+  accent: NotifAccent;
+  style: NotifStyle;
+  durationSec: 3 | 5 | 8;
+}
 
 export type DeenSubTab = 'quran' | 'quotes' | 'discuss';
 

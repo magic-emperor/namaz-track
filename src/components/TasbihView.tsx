@@ -1,11 +1,22 @@
-import React, { useState } from 'react';
-import { ArrowLeft, RotateCcw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ConfirmModal } from './ConfirmModal';
+
+interface TasbihItem {
+  id: string;
+  label: string;
+  arabic?: string;
+  target: number;
+  custom?: boolean;
+}
 
 interface TasbihViewProps {
   onBack: () => void;
 }
 
-const PRESETS = [
+const CUSTOM_KEY = 'journey-custom-tasbih-v1';
+
+const DEFAULT_PRESETS: TasbihItem[] = [
   { id: 'subhanallah', label: 'SubhanAllah', arabic: 'سُبْحَانَ اللَّهِ', target: 33 },
   { id: 'alhamdulillah', label: 'Alhamdulillah', arabic: 'الْحَمْدُ لِلَّهِ', target: 33 },
   { id: 'allahuakbar', label: 'Allahu Akbar', arabic: 'اللَّهُ أَكْبَرُ', target: 34 },
@@ -13,11 +24,33 @@ const PRESETS = [
 ];
 
 export const TasbihView: React.FC<TasbihViewProps> = ({ onBack }) => {
-  const [presetIdx, setPresetIdx] = useState(0);
+  const [customItems, setCustomItems] = useState<TasbihItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(CUSTOM_KEY);
+      return raw ? (JSON.parse(raw) as TasbihItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [selectedId, setSelectedId] = useState<string>(DEFAULT_PRESETS[0].id);
   const [count, setCount] = useState(0);
   const [rounds, setRounds] = useState(0);
+  const [showAdd, setShowAdd] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newArabic, setNewArabic] = useState('');
+  const [newTarget, setNewTarget] = useState('33');
+  const [deleteTarget, setDeleteTarget] = useState<TasbihItem | null>(null);
 
-  const preset = PRESETS[presetIdx];
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_KEY, JSON.stringify(customItems));
+    } catch {
+      // Ignore
+    }
+  }, [customItems]);
+
+  const allItems = [...DEFAULT_PRESETS, ...customItems];
+  const preset = allItems.find((i) => i.id === selectedId) ?? DEFAULT_PRESETS[0];
 
   const handleTap = () => {
     const next = count + 1;
@@ -32,8 +65,49 @@ export const TasbihView: React.FC<TasbihViewProps> = ({ onBack }) => {
     }
   };
 
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetNum = Math.max(1, Math.min(10000, Math.floor(Number(newTarget) || 33)));
+    if (!newName.trim()) return;
+    const item: TasbihItem = {
+      id: `custom-${Date.now()}`,
+      label: newName.trim(),
+      arabic: newArabic.trim() || undefined,
+      target: targetNum,
+      custom: true,
+    };
+    setCustomItems((prev) => [...prev, item]);
+    setSelectedId(item.id);
+    setCount(0);
+    setRounds(0);
+    setNewName('');
+    setNewArabic('');
+    setNewTarget('33');
+    setShowAdd(false);
+  };
+
   return (
     <div className="flex flex-col gap-3 px-5 pt-2 pb-6">
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete custom Tasbih?"
+        description={`Remove "${deleteTarget?.label}" from your list?`}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          const id = deleteTarget?.id;
+          setDeleteTarget(null);
+          if (id) {
+            setCustomItems((prev) => prev.filter((c) => c.id !== id));
+            if (selectedId === id) {
+              setSelectedId(DEFAULT_PRESETS[0].id);
+              setCount(0);
+              setRounds(0);
+            }
+          }
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
       <button
         type="button"
         onClick={onBack}
@@ -43,27 +117,81 @@ export const TasbihView: React.FC<TasbihViewProps> = ({ onBack }) => {
         More
       </button>
 
-      <div>
-        <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Tasbih</h1>
-        <span className="text-[13px] text-[var(--text-muted)]">
-          Quiet dhikr counter with gentle vibration
-        </span>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Tasbih</h1>
+          <span className="text-[13px] text-[var(--text-muted)]">
+            Quiet dhikr counter with gentle vibration
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowAdd((v) => !v)}
+          className="btn-primary flex min-h-[40px] shrink-0 items-center gap-1 px-3 text-[13px]"
+        >
+          <Plus className="h-4 w-4" />
+          Add Tasbih
+        </button>
       </div>
 
-      {/* Preset Pills */}
+      {showAdd && (
+        <form onSubmit={handleCreate} className="card p-4 space-y-2.5">
+          <h2 className="font-display text-[20px] text-[var(--text)]">Create custom Tasbih</h2>
+          <input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            required
+            placeholder="Dhikr name (e.g., Durood Sharif)"
+            className="field text-[14px]"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              value={newArabic}
+              onChange={(e) => setNewArabic(e.target.value)}
+              dir="rtl"
+              placeholder="Arabic (optional)"
+              className="field text-right text-[15px]"
+            />
+            <input
+              type="number"
+              min={1}
+              max={10000}
+              required
+              value={newTarget}
+              onChange={(e) => setNewTarget(e.target.value)}
+              placeholder="Repeat count"
+              className="field tabular-nums text-[14px]"
+            />
+          </div>
+          <button type="submit" className="btn-primary w-full">
+            Save Tasbih
+          </button>
+        </form>
+      )}
+
+      {/* Preset + Custom Grid */}
       <div className="grid grid-cols-2 gap-2">
-        {PRESETS.map((p, idx) => {
-          const active = idx === presetIdx;
+        {allItems.map((p) => {
+          const active = p.id === preset.id;
           return (
-            <button
+            <div
               key={p.id}
-              type="button"
+              role="button"
+              tabIndex={0}
               onClick={() => {
-                setPresetIdx(idx);
+                setSelectedId(p.id);
                 setCount(0);
                 setRounds(0);
               }}
-              className="rounded-[14px] border px-3 py-2.5 text-left transition"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSelectedId(p.id);
+                  setCount(0);
+                  setRounds(0);
+                }
+              }}
+              className="flex cursor-pointer items-center justify-between gap-2 rounded-[14px] border px-3 py-2.5 text-left transition"
               style={
                 active
                   ? {
@@ -78,18 +206,35 @@ export const TasbihView: React.FC<TasbihViewProps> = ({ onBack }) => {
                     }
               }
             >
-              <div className="text-[13px] font-semibold">{p.label}</div>
-              <div className="text-[11px] opacity-75">Goal: {p.target}</div>
-            </button>
+              <div className="min-w-0">
+                <div className="truncate text-[13px] font-semibold">{p.label}</div>
+                <div className="text-[11px] opacity-75">Goal: {p.target}</div>
+              </div>
+              {p.custom && (
+                <button
+                  type="button"
+                  aria-label={`Delete ${p.label}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDeleteTarget(p);
+                  }}
+                  className="shrink-0 p-1 opacity-75 hover:opacity-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           );
         })}
       </div>
 
       {/* Tap Circle */}
       <section className="night-card flex flex-col items-center px-5 py-8 text-center">
-        <div dir="rtl" className="text-[28px] leading-relaxed" style={{ color: 'var(--gold)' }}>
-          {preset.arabic}
-        </div>
+        {preset.arabic && (
+          <div dir="rtl" className="text-[28px] leading-relaxed" style={{ color: 'var(--gold)' }}>
+            {preset.arabic}
+          </div>
+        )}
         <div className="mt-1 text-[13px]" style={{ color: 'var(--night-muted)' }}>
           {preset.label} · {rounds} {rounds === 1 ? 'round' : 'rounds'} done
         </div>
