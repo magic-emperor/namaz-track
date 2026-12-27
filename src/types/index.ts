@@ -63,6 +63,7 @@ export interface UserSettings {
   start_date: string;
   show_hijri: boolean;
   theme: ThemePreference;
+  partner_name?: string | null;
 }
 
 export type CurrencyOption = {

@@ -170,7 +170,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     if (isChatOpen) setUnreadChat(0);
   }, [isChatOpen]);
 
-  // Mark incoming partner messages as "seen" whenever Chat is open (and window is visible/focused)
+  // Mark all incoming partner messages as "seen" atomically via Postgres RPC
   const markUnseenAsRead = useCallback(async () => {
     if (!isChatOpen || demoMode || !user || !supabase) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -190,26 +190,16 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
       )
     );
 
-    // IMPORTANT: `await` (or `.then()`) so Supabase's lazy PostgrestBuilder actually executes!
-    await Promise.all(
-      unseen.map(async (m) => {
-        const nextSeen = Array.from(new Set([...(m.seen_by ?? []), user.id]));
-        const { error } = await client
-          .from('chat_messages')
-          .update({ seen_by: nextSeen })
-          .eq('id', m.id);
-        if (error) {
-          // Revert optimistic flag if update failed so it retries next tick
-          setMessages((prev) =>
-            prev.map((x) =>
-              x.id === m.id
-                ? { ...x, seen_by: (x.seen_by ?? []).filter((id) => id !== user.id) }
-                : x
-            )
-          );
-        }
-      })
-    );
+    const { error } = await client.rpc('mark_all_chat_seen');
+    if (error) {
+      // Fallback: mark individually if RPC unavailable
+      await Promise.all(
+        unseen.map(async (m) => {
+          const nextSeen = Array.from(new Set([...(m.seen_by ?? []), user.id]));
+          await client.from('chat_messages').update({ seen_by: nextSeen }).eq('id', m.id);
+        })
+      );
+    }
   }, [demoMode, isChatOpen, messages, user]);
 
   useEffect(() => {

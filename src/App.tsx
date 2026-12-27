@@ -48,22 +48,11 @@ export const App: React.FC = () => {
   const nameLocked = auth.demoMode
     ? auth.demoName.locked
     : isDisplayNameLocked(auth.user?.email, metaLocked);
-  const partnerNickname = useMemo(() => {
-    if (auth.demoMode) {
-      try {
-        return localStorage.getItem('journey-partner-name-demo');
-      } catch {
-        return null;
-      }
-    }
-    return typeof auth.user?.user_metadata?.partner_name === 'string'
-      ? auth.user.user_metadata.partner_name
-      : null;
-  }, [auth.demoMode, auth.user?.user_metadata?.partner_name]);
   const senderName = displayName || auth.user?.email?.split('@')[0] || 'Member';
 
   const notif = useNotificationPrefs();
   const tracker = useTracker({ user: auth.user, demoMode: auth.demoMode });
+  const partnerNickname = tracker.settings.partner_name ?? null;
   const deen = useDeen({ user: auth.user, displayName, demoMode: auth.demoMode });
   const planner = usePlanner({
     user: auth.user,
@@ -668,7 +657,10 @@ export const App: React.FC = () => {
               onBack={() => navigate('more')}
               onChangeTheme={theme.setPreference}
               onUpdateDisplayName={auth.updateDisplayName}
-              onUpdatePartnerName={auth.updatePartnerName}
+              onUpdatePartnerName={async (nextName) => {
+                const clean = nextName.trim().slice(0, 24) || null;
+                return tracker.updateSettings({ partner_name: clean });
+              }}
               onSwitchAccount={auth.switchToSavedAccount}
               onOpenAccountSwitcher={auth.openAccountSwitcher}
               onUpdateSettings={tracker.updateSettings}
