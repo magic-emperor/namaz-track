@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Bell, Loader2, Pause, Play, SkipForward, X } from 'lucide-react';
-import type { TabId } from './types';
+import { PRAYERS, type DailyPlan, type DayEntry, type TabId } from './types';
 import { useAuth } from './hooks/useAuth';
 import { useTheme } from './hooks/useTheme';
 import { useTracker } from './hooks/useTracker';
 import { useDeen } from './hooks/useDeen';
 import { usePlanner } from './hooks/usePlanner';
 import { useChat } from './hooks/useChat';
+import { useDuas } from './hooks/useDuas';
 import { useQuranProgress } from './hooks/useQuranProgress';
 import { useQuranAudio } from './hooks/useQuranAudio';
 import { NOTIF_ACCENT_HEX, useNotificationPrefs } from './hooks/useNotificationPrefs';
@@ -23,6 +24,7 @@ import { MoreView } from './components/MoreView';
 import { ReflectView } from './components/ReflectView';
 import { SadqahView } from './components/SadqahView';
 import { QuotesView } from './components/QuotesView';
+import { DuasView } from './components/DuasView';
 import { TasbihView } from './components/TasbihView';
 import { NotificationSettingsView } from './components/NotificationSettingsView';
 import { SettingsView } from './components/SettingsView';
@@ -64,6 +66,14 @@ export const App: React.FC = () => {
     demoMode: auth.demoMode,
     isChatOpen: activeTab === 'chat',
     notifPrefs: notif.prefs,
+  });
+  const duas = useDuas({
+    user: auth.user,
+    senderName,
+    demoMode: auth.demoMode,
+    isDuasOpen: activeTab === 'duas',
+    notifPrefs: notif.prefs,
+    onToast: (t, b) => chat.showToast(t, b),
   });
   const quran = useQuranProgress(auth.user, auth.demoMode);
   const quranAudio = useQuranAudio({ onProgressUpdate: (p) => void quran.updateProgress(p) });
@@ -120,6 +130,63 @@ export const App: React.FC = () => {
     return err;
   };
 
+  const handleUpdateEntryWithAlert = (day: string, updater: (draft: DayEntry) => void) => {
+    const prev = tracker.entries[day] ?? {};
+    const prevP = prev.p ? [...prev.p] : [0, 0, 0, 0, 0];
+    const prevT = prev.t;
+
+    const draft: DayEntry = {
+      ...prev,
+      p: prev.p ? [...prev.p] : [0, 0, 0, 0, 0],
+      pt: prev.pt ? [...prev.pt] : [null, null, null, null, null],
+    };
+    updater(draft);
+    tracker.updateDayEntry(day, updater);
+
+    if (day !== tracker.today || draft.x) return;
+
+    const nextP = draft.p ?? [0, 0, 0, 0, 0];
+    const newlyDoneIdx = PRAYERS.findIndex((_, i) => !prevP[i] && Boolean(nextP[i]));
+    const nextDoneCount = nextP.reduce((s, v) => s + (v ? 1 : 0), 0);
+
+    if (newlyDoneIdx >= 0) {
+      if (nextDoneCount === 5) {
+        void duas.emitActivity(
+          'all_prayers',
+          `${senderName} completed all 5 prayers!`,
+          'Alhamdulillah — Fajr to Isha all done today.'
+        );
+      } else {
+        const pName = PRAYERS[newlyDoneIdx];
+        void duas.emitActivity(
+          'prayer',
+          `${senderName} completed ${pName}`,
+          `${nextDoneCount} of 5 prayers done today.`
+        );
+      }
+    }
+
+    if (prevT !== true && draft.t === true) {
+      void duas.emitActivity(
+        'tahajjud',
+        `${senderName} prayed Tahajjud`,
+        'MashAllah — night prayer completed.'
+      );
+    }
+  };
+
+  const handleTogglePlanDoneWithAlert = async (plan: DailyPlan) => {
+    const willComplete = !plan.completed;
+    await planner.togglePlanCompleted(plan);
+    if (willComplete) {
+      void duas.emitActivity(
+        'plan',
+        `${senderName} completed a plan`,
+        plan.title
+      );
+    }
+  };
+
   const handleSelectDayAndEdit = (day: string) => {
     tracker.goToDay(day);
     navigate('today');
@@ -155,6 +222,7 @@ export const App: React.FC = () => {
   const enabledNotifLabels = [
     notif.prefs.prayerTimes && 'Prayers',
     notif.prefs.dailyAlarms && 'Alarms',
+    notif.prefs.partnerUpdates && 'Partner',
     notif.prefs.newQuotes && 'Quotes',
     notif.prefs.deenQuestions && 'Questions',
     notif.prefs.chatMessages && 'Chat',
@@ -280,9 +348,18 @@ export const App: React.FC = () => {
               onClick={() => {
                 const title = chat.toast?.title ?? '';
                 chat.dismissToast();
-                if (title.includes('Bookmark')) navigate('quotes');
-                else if (title.toLowerCase().includes('quote')) navigate('quotes');
-                else navigate('chat');
+                if (title.includes('Bookmark') || title.toLowerCase().includes('quote')) {
+                  navigate('quotes');
+                } else if (title.toLowerCase().includes('dua')) {
+                  navigate('duas');
+                } else if (
+                  title.toLowerCase().includes('completed') ||
+                  title.toLowerCase().includes('tahajjud')
+                ) {
+                  navigate('today');
+                } else {
+                  navigate('chat');
+                }
               }}
               className="min-w-0 flex-1 text-left"
             >
@@ -350,11 +427,11 @@ export const App: React.FC = () => {
               prayerAlarmsEnabled={planner.prayerAlarmsEnabled}
               plans={planner.plans}
               onSelectDay={tracker.goToDay}
-              onUpdateEntry={tracker.updateDayEntry}
+              onUpdateEntry={handleUpdateEntryWithAlert}
               onSaveSchedule={planner.saveSchedule}
               onTogglePrayerAlarms={planner.togglePrayerAlarms}
               onAddPlan={planner.addPlan}
-              onTogglePlanDone={planner.togglePlanCompleted}
+              onTogglePlanDone={handleTogglePlanDoneWithAlert}
               onTogglePlanAlarm={planner.togglePlanAlarm}
               onDeletePlan={planner.deletePlan}
               onSaveQuote={handleSaveBookmark}
@@ -409,7 +486,8 @@ export const App: React.FC = () => {
                   : 'All caught up'
               }
               unreadQuotes={chat.unreadQuotes}
-              totalStorageBytes={chat.totalStorageBytes}
+              unreadDuas={duas.unreadDuas}
+              totalStorageBytes={chat.totalStorageBytes + duas.duaStorageBytes}
               notifSummary={notifSummary}
               onNavigate={navigate}
             />
@@ -458,6 +536,22 @@ export const App: React.FC = () => {
               onToggleSaveItem={handleSaveBookmark}
               onDeleteSavedQuote={deen.deleteSavedQuote}
               onAddSharedQuote={chat.addSharedQuote}
+            />
+          )}
+
+          {activeTab === 'duas' && (
+            <DuasView
+              currentUserId={auth.user?.id}
+              currentSenderName={senderName}
+              duas={duas.duas}
+              mediaUrls={duas.mediaUrls}
+              uploading={duas.uploading}
+              onBack={() => navigate('more')}
+              onAddTextDua={duas.addTextDua}
+              onAddMediaDuas={duas.addMediaDuas}
+              onTogglePin={duas.togglePin}
+              onSayAmeen={duas.sayAmeen}
+              onDeleteDua={duas.deleteDua}
             />
           )}
 
@@ -558,7 +652,7 @@ export const App: React.FC = () => {
         activeTab={activeTab}
         onSelect={navigate}
         unreadChat={chat.unreadChat}
-        unreadMore={chat.unreadQuotes}
+        unreadMore={chat.unreadQuotes + duas.unreadDuas}
       />
     </div>
   );

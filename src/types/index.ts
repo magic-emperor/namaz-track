@@ -91,6 +91,7 @@ export type TabId =
   | 'reflect'
   | 'sadqah'
   | 'quotes'
+  | 'duas'
   | 'tasbih'
   | 'notifications'
   | 'settings';
@@ -105,12 +106,44 @@ export interface NotificationPrefs {
   chatMessages: boolean;
   deenQuestions: boolean;
   newQuotes: boolean;
+  partnerUpdates: boolean;
   showPreview: boolean;
   soundEnabled: boolean;
   soundTone: NotifSound;
   accent: NotifAccent;
   style: NotifStyle;
   durationSec: 3 | 5 | 8;
+}
+
+export type DuaKind = 'text' | 'photo' | 'video';
+
+export interface DuaItem {
+  id: string;
+  author_id?: string;
+  author_name: string;
+  kind: DuaKind;
+  title?: string | null;
+  arabic?: string | null;
+  body: string;
+  category: string;
+  media_path?: string | null;
+  media_mime?: string | null;
+  media_size?: number | null;
+  is_pinned: boolean;
+  ameen_count: number;
+  created_at: string;
+}
+
+export type ActivityKind = 'prayer' | 'all_prayers' | 'tahajjud' | 'plan' | 'dua';
+
+export interface ActivityNotification {
+  id: string;
+  actor_id?: string;
+  actor_name: string;
+  kind: ActivityKind;
+  title: string;
+  body: string;
+  created_at: string;
 }
 
 export type DeenSubTab = 'quran' | 'quotes' | 'discuss';

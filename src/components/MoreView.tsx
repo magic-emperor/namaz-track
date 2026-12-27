@@ -1,5 +1,15 @@
 import React from 'react';
-import { Bell, ChevronRight, CircleDot, HandHeart, HardDrive, Quote, Settings, Sparkles } from 'lucide-react';
+import {
+  Bell,
+  ChevronRight,
+  CircleDot,
+  HandHeart,
+  HardDrive,
+  HeartHandshake,
+  Quote,
+  Settings,
+  Sparkles,
+} from 'lucide-react';
 import type { TabId } from '../types';
 import { formatBytes } from '../lib/media';
 
@@ -7,6 +17,7 @@ interface MoreViewProps {
   displayName?: string | null;
   sadqahPendingLabel: string;
   unreadQuotes: number;
+  unreadDuas: number;
   totalStorageBytes: number;
   notifSummary: string;
   onNavigate: (tab: TabId) => void;
@@ -18,6 +29,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   displayName,
   sadqahPendingLabel,
   unreadQuotes,
+  unreadDuas,
   totalStorageBytes,
   notifSummary,
   onNavigate,
@@ -63,6 +75,35 @@ export const MoreView: React.FC<MoreViewProps> = ({
             <div>
               <div className="font-display text-[19px] leading-tight text-[var(--text)]">Sadqah</div>
               <div className="text-[12px] text-[var(--text-muted)]">{sadqahPendingLabel}</div>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('duas')}
+          className="flex min-h-[64px] w-full items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--accent-soft)]/50"
+        >
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--gold-soft)] text-[var(--gold)]">
+              <HeartHandshake className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="font-display text-[19px] leading-tight text-[var(--text)]">
+                <span>Dua&apos;s</span>
+                {unreadDuas > 0 && (
+                  <span
+                    className="ml-2 rounded-full px-2 py-0.5 font-sans text-[10px] font-bold"
+                    style={{ backgroundColor: 'var(--gold)', color: '#0F1612' }}
+                  >
+                    {unreadDuas} new
+                  </span>
+                )}
+              </div>
+              <div className="text-[12px] text-[var(--text-muted)]">
+                Shared text, photos &amp; videos · say Ameen
+              </div>
             </div>
           </div>
           <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
