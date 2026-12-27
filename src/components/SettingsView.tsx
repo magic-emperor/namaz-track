@@ -329,7 +329,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Quick Switch Accounts (Instagram-style, no password needed once logged in) */}
         {!demoMode && (
-          <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2">
+          <div
+            id="settings-switch-account"
+            className="rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2"
+          >
             <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Switch account
             </div>
