@@ -152,7 +152,9 @@ export const App: React.FC = () => {
         <div
           role="alertdialog"
           aria-modal="true"
-          className="fixed inset-x-4 top-4 z-50 mx-auto max-w-[400px] night-card p-4 shadow-xl"
+          className={`fixed inset-x-4 top-4 z-50 mx-auto max-w-[400px] night-card p-4 shadow-xl transition-all duration-[650ms] ease-out ${
+            planner.alarmClosing ? 'pointer-events-none -translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
+          }`}
           style={{ borderColor: accentInfo.bg }}
         >
           <div className="flex items-start justify-between gap-3">
@@ -198,7 +200,9 @@ export const App: React.FC = () => {
       {chat.toast && !planner.activeAlarm && (
         <div
           role="status"
-          className="fixed inset-x-4 top-4 z-40 mx-auto max-w-[400px] card border-2 p-3.5 shadow-lg"
+          className={`fixed inset-x-4 top-4 z-40 mx-auto max-w-[400px] card border-2 p-3.5 shadow-lg transition-all duration-[650ms] ease-out ${
+            chat.toast.closing ? 'pointer-events-none -translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
+          }`}
           style={{ borderColor: accentInfo.bg }}
         >
           <div className="flex items-start justify-between gap-2">
