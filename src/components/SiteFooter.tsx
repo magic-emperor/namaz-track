@@ -197,6 +197,13 @@ export function SiteFooter() {
 
       {/* Bottom credits strip */}
       <div className={styles.bottom}>
+        <p className={styles.duaNote}>
+          If this space brings you peace, please remember us in your duas.{' '}
+          <span className={styles.duaArabic} lang="ar">
+            جَزَاكَ اللَّهُ خَيْرًا
+          </span>
+        </p>
+
         <div className={styles.creditLine}>
           Designed and Developed by{' '}
           <a

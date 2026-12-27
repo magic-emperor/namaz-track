@@ -56,6 +56,7 @@ export const App: React.FC = () => {
     demoMode: auth.demoMode,
     notifPrefs: notif.prefs,
     entries: tracker.entries,
+    entriesReady: !tracker.loading,
   });
   const chat = useChat({
     user: auth.user,
