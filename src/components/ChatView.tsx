@@ -36,6 +36,8 @@ interface ChatViewProps {
   messages: ChatMessage[];
   mediaUrls: Record<string, string>;
   uploading: boolean;
+  partnerStatus: { online: boolean; name: string; typing: boolean };
+  onTypingChange: (isTyping: boolean) => void;
   onSendText: (
     body: string,
     kind?: Extract<ChatKind, 'text' | 'question' | 'sticker'>,
@@ -77,6 +79,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   messages,
   mediaUrls,
   uploading,
+  partnerStatus,
+  onTypingChange,
   onSendText,
   onSendMedia,
   onToggleReaction,
@@ -187,6 +191,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const replyId = replyingTo?.id ?? null;
     setText('');
     setReplyingTo(null);
+    onTypingChange(false);
     const err = await onSendText(body, isQuestionMode ? 'question' : 'text', replyId);
     if (err) setError(err);
     else setIsQuestionMode(false);
@@ -322,12 +327,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
 
-      {/* Header */}
-      <div className="mb-2.5">
-        <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Chat</h1>
-        <span className="text-[13px] text-[var(--text-muted)]">
-          Private chat · Faizan &amp; Mehnaz
-        </span>
+      {/* Header with live Online / Typing presence */}
+      <div className="mb-2.5 flex items-start justify-between gap-2">
+        <div>
+          <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Chat</h1>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-[var(--text-muted)]">
+            {partnerStatus.online ? (
+              <>
+                <span
+                  className="inline-block h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]"
+                  aria-hidden="true"
+                />
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  {partnerStatus.name || 'Partner'}{' '}
+                  {partnerStatus.typing ? 'is typing…' : 'is available'}
+                </span>
+              </>
+            ) : (
+              <span>Private chat · Faizan &amp; Mehnaz</span>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Filter Pills */}
@@ -1125,7 +1145,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <input
                 ref={inputRef}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setText(val);
+                  onTypingChange(val.trim().length > 0);
+                }}
+                onBlur={() => onTypingChange(false)}
                 placeholder={
                   replyingTo
                     ? `Reply to ${replyingTo.sender_name}…`
