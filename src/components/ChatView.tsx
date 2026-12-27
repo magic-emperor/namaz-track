@@ -33,11 +33,13 @@ import { ConfirmModal } from './ConfirmModal';
 interface ChatViewProps {
   currentUserId?: string;
   currentSenderName: string;
+  partnerNickname?: string | null;
   messages: ChatMessage[];
   mediaUrls: Record<string, string>;
   uploading: boolean;
-  partnerStatus: { online: boolean; name: string; typing: boolean };
+  partnerStatus: { online: boolean; name: string; typing: boolean; recording: boolean };
   onTypingChange: (isTyping: boolean) => void;
+  onRecordingChange: (isRecording: boolean) => void;
   onSendText: (
     body: string,
     kind?: Extract<ChatKind, 'text' | 'question' | 'sticker'>,
@@ -76,11 +78,13 @@ function previewSnippet(msg: ChatMessage): string {
 export const ChatView: React.FC<ChatViewProps> = ({
   currentUserId,
   currentSenderName,
+  partnerNickname,
   messages,
   mediaUrls,
   uploading,
   partnerStatus,
   onTypingChange,
+  onRecordingChange,
   onSendText,
   onSendMedia,
   onToggleReaction,
@@ -236,6 +240,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         stream.getTracks().forEach((t) => t.stop());
         if (timerRef.current) window.clearInterval(timerRef.current);
         setRecording(false);
+        onRecordingChange(false);
         const dur = Math.max(1, Math.round((Date.now() - startTs) / 1000));
         setRecordSec(0);
         if (cancelledRef.current || chunksRef.current.length === 0) return;
@@ -249,6 +254,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       recorder.start();
       recorderRef.current = recorder;
       setRecording(true);
+      onRecordingChange(true);
       setRecordSec(0);
       timerRef.current = window.setInterval(() => setRecordSec((s) => s + 1), 1000);
     } catch {
@@ -327,28 +333,80 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
 
-      {/* Header with live Online / Typing presence */}
-      <div className="mb-2.5 flex items-start justify-between gap-2">
-        <div>
-          <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Chat</h1>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-[var(--text-muted)]">
-            {partnerStatus.online ? (
-              <>
-                <span
-                  className="inline-block h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]"
-                  aria-hidden="true"
-                />
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  {partnerStatus.name || 'Partner'}{' '}
-                  {partnerStatus.typing ? 'is typing…' : 'is available'}
-                </span>
-              </>
-            ) : (
-              <span>Private chat · Faizan &amp; Mehnaz</span>
-            )}
+      {/* Sticky Header with always-visible Online (green dot) / Offline (red dot) / Typing / Recording */}
+      {(() => {
+        const displayPartner = partnerNickname?.trim() || partnerStatus.name || 'Partner';
+        return (
+          <div className="mb-2.5 flex items-center justify-between gap-2 rounded-[16px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
+            <div className="min-w-0">
+              <h1 className="font-display text-[22px] leading-tight text-[var(--text)]">Chat</h1>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[12px]">
+                {partnerStatus.online ? (
+                  partnerStatus.recording ? (
+                    <>
+                      <span
+                        className="inline-block h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse"
+                        aria-hidden="true"
+                      />
+                      <span className="font-semibold text-red-500">
+                        {displayPartner} is recording audio…
+                      </span>
+                    </>
+                  ) : partnerStatus.typing ? (
+                    <>
+                      <span
+                        className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse"
+                        aria-hidden="true"
+                      />
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                        {displayPartner} is typing…
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]"
+                        aria-hidden="true"
+                      />
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                        {displayPartner} is online
+                      </span>
+                    </>
+                  )
+                ) : (
+                  <>
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full bg-rose-400/85"
+                      aria-hidden="true"
+                    />
+                    <span className="text-[var(--text-muted)]">
+                      {displayPartner} is offline
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+            <span
+              className="shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+              style={
+                partnerStatus.online
+                  ? {
+                      borderColor: 'rgba(16,185,129,0.45)',
+                      backgroundColor: 'rgba(16,185,129,0.12)',
+                      color: '#059669',
+                    }
+                  : {
+                      borderColor: 'var(--border)',
+                      backgroundColor: 'var(--bg)',
+                      color: 'var(--text-muted)',
+                    }
+              }
+            >
+              {partnerStatus.online ? 'Live' : 'Offline'}
+            </span>
           </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Filter Pills */}
       <div className="mb-1.5 flex gap-1.5">
@@ -459,7 +517,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div className="mb-1.5 flex items-center justify-between gap-3 px-0.5">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[11px] font-semibold opacity-85">
-                        {msg.sender_name}
+                        {!isMine && partnerNickname?.trim() ? partnerNickname.trim() : msg.sender_name}
                       </span>
                       {msg.kind === 'question' && (
                         <span

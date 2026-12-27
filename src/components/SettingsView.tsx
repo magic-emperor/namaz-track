@@ -9,6 +9,7 @@ interface SettingsViewProps {
   today: string;
   userEmail?: string;
   displayName?: string | null;
+  partnerName?: string | null;
   nameLocked: boolean;
   savedAccounts: SavedAccount[];
   demoMode: boolean;
@@ -17,6 +18,7 @@ interface SettingsViewProps {
   onBack: () => void;
   onChangeTheme: (next: ThemePreference) => void;
   onUpdateDisplayName: (nextName: string) => Promise<string | null>;
+  onUpdatePartnerName: (nextName: string) => Promise<string | null>;
   onSwitchAccount: (account: SavedAccount) => Promise<{ error: string | null; needsPassword?: boolean }>;
   onOpenAccountSwitcher: () => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => Promise<string | null>;
@@ -29,6 +31,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   today,
   userEmail,
   displayName,
+  partnerName,
   nameLocked,
   savedAccounts,
   demoMode,
@@ -37,6 +40,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onBack,
   onChangeTheme,
   onUpdateDisplayName,
+  onUpdatePartnerName,
   onSwitchAccount,
   onOpenAccountSwitcher,
   onUpdateSettings,
@@ -46,6 +50,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const [rateDraft, setRateDraft] = useState<string>(String(settings.sadqah_rate));
   const [nameDraft, setNameDraft] = useState<string>(displayName ?? '');
+  const [partnerDraft, setPartnerDraft] = useState<string>(partnerName ?? '');
+  const [savingPartner, setSavingPartner] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
@@ -326,6 +332,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             Reset sample data
           </button>
         )}
+
+        {/* Partner Nickname (editable anytime — e.g. Aien) */}
+        <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2">
+          <label
+            htmlFor="partner-nickname"
+            className="block text-[11.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+          >
+            Partner name in your account
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="partner-nickname"
+              type="text"
+              maxLength={24}
+              value={partnerDraft}
+              onChange={(e) => setPartnerDraft(e.target.value)}
+              placeholder="e.g., Aien or Faizan"
+              className="field flex-1 text-[14px]"
+            />
+            <button
+              type="button"
+              disabled={savingPartner}
+              onClick={async () => {
+                setSavingPartner(true);
+                const err = await onUpdatePartnerName(partnerDraft);
+                setSavingPartner(false);
+                showSaved(err || 'Partner name saved');
+              }}
+              className="btn-primary min-w-[78px] px-3.5 text-[13px]"
+            >
+              {savingPartner ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+          <p className="text-[11.5px] text-[var(--text-muted)]">
+            Only changes how their name appears in your Chat, online status, and notifications.
+          </p>
+        </div>
 
         {/* Quick Switch Accounts (Instagram-style, no password needed once logged in) */}
         {!demoMode && (

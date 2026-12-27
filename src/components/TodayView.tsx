@@ -3,7 +3,6 @@ import {
   Bell,
   BellOff,
   Bookmark,
-  CalendarRange,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -33,6 +32,7 @@ import {
   type CuratedVerse,
 } from '../lib/deenContent';
 import { PrayerCompletionModal } from './PrayerCompletionModal';
+import { CycleCard } from './CycleCard';
 import {
   currentHHMM,
   fetchPrayerTimesByCity,
@@ -47,6 +47,7 @@ import { TimePicker12h } from './TimePicker12h';
 
 interface TodayViewProps {
   today: string;
+  userKey?: string;
   selectedDay: string;
   entries: EntriesMap;
   settings: UserSettings;
@@ -91,6 +92,7 @@ const PLAN_CATEGORY_LABEL: Record<PlanCategory, string> = {
 
 export const TodayView: React.FC<TodayViewProps> = ({
   today,
+  userKey = 'default',
   selectedDay,
   entries,
   settings,
@@ -113,11 +115,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
   soundEnabled = true,
   soundTone = 'chime',
 }) => {
-  const [showPeriodRange, setShowPeriodRange] = useState(false);
-  const [rangeStart, setRangeStart] = useState(selectedDay);
-  const [rangeEnd, setRangeEnd] = useState(selectedDay);
-  const [rangeSavedMsg, setRangeSavedMsg] = useState<string | null>(null);
-
   const [showScheduleEditor, setShowScheduleEditor] = useState(false);
   const [draftSchedule, setDraftSchedule] = useState<PrayerSchedule>(schedule);
   const [city, setCity] = useState(schedule.city ?? '');
@@ -238,24 +235,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
     onUpdateEntry(selectedDay, (draft) => {
       draft.t = draft.t === value ? null : value;
     });
-  };
-
-  const applyPeriodRange = () => {
-    if (!rangeStart || !rangeEnd) return;
-    const from = rangeStart <= rangeEnd ? rangeStart : rangeEnd;
-    const rawTo = rangeStart <= rangeEnd ? rangeEnd : rangeStart;
-    const to = rawTo > today ? today : rawTo;
-
-    let count = 0;
-    for (let d = from; d <= to && count < 31; d = addDays(d, 1)) {
-      onUpdateEntry(d, (draft) => {
-        draft.x = true;
-      });
-      count++;
-    }
-    setRangeSavedMsg(`Marked ${count} ${count === 1 ? 'day' : 'days'} as excused (period).`);
-    setShowPeriodRange(false);
-    window.setTimeout(() => setRangeSavedMsg(null), 3000);
   };
 
   const fallbackToCityLookup = async (reason: string) => {
@@ -910,85 +889,24 @@ export const TodayView: React.FC<TodayViewProps> = ({
         </div>
       </section>
 
-      {/* Excused / Period Day Pointer */}
-      <button
-        type="button"
-        onClick={toggleExcused}
-        className="btn-outline w-full px-4"
-        style={
-          entry.x
-            ? {
-                borderColor: 'var(--gold)',
-                backgroundColor: 'var(--gold-soft)',
-                color: 'var(--text)',
-              }
-            : undefined
-        }
-      >
-        {entry.x
-          ? `Excused ${isSelectedToday ? 'today' : 'this day'} (Period / exempt)`
-          : `Mark ${isSelectedToday ? 'today' : 'this day'} as excused`}
-      </button>
-
-      <div className="rounded-[16px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[13px] text-[var(--text-muted)]">
-        <div className="flex items-start justify-between gap-2">
-          <p className="leading-snug">
-            <strong className="text-[var(--text)]">Periods &amp; excused days:</strong> Women cannot
-            pray Salah during menstruation. Excused days keep your streak safe and carry no Sadqah
-            charge.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setRangeStart(addDays(selectedDay, -4));
-              setRangeEnd(selectedDay);
-              setShowPeriodRange((v) => !v);
-            }}
-            aria-label="Mark multiple period days"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text)] hover:border-[var(--accent)]"
-          >
-            <CalendarRange className="h-4 w-4" />
-          </button>
-        </div>
-
-        {rangeSavedMsg && (
-          <p className="mt-2 font-semibold text-[var(--accent)]">{rangeSavedMsg}</p>
-        )}
-
-        {showPeriodRange && (
-          <div className="mt-3 space-y-2.5 border-t border-[var(--border)] pt-3">
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block text-[12px]">
-                <span className="font-semibold text-[var(--text)]">Start date</span>
-                <input
-                  type="date"
-                  max={today}
-                  value={rangeStart}
-                  onChange={(e) => setRangeStart(e.target.value)}
-                  className="field mt-1 text-[13px] py-2"
-                />
-              </label>
-              <label className="block text-[12px]">
-                <span className="font-semibold text-[var(--text)]">End date</span>
-                <input
-                  type="date"
-                  max={today}
-                  value={rangeEnd}
-                  onChange={(e) => setRangeEnd(e.target.value)}
-                  className="field mt-1 text-[13px] py-2"
-                />
-              </label>
-            </div>
-            <button
-              type="button"
-              onClick={applyPeriodRange}
-              className="btn-primary w-full text-[14px]"
-            >
-              Mark range as excused
-            </button>
-          </div>
-        )}
-      </div>
+      {/* Unified Periods & Cycle Prediction Card (replaces standalone Excused button) */}
+      <CycleCard
+        userKey={userKey}
+        today={today}
+        selectedDay={selectedDay}
+        isSelectedToday={isSelectedToday}
+        isExcusedToday={Boolean(entry.x)}
+        onSetExcusedRange={(fromIso, toIso, excused) => {
+          let count = 0;
+          for (let d = fromIso; d <= toIso && count < 31; d = addDays(d, 1)) {
+            onUpdateEntry(d, (draft) => {
+              draft.x = excused;
+            });
+            count++;
+          }
+        }}
+        onToggleSingleExcused={toggleExcused}
+      />
 
       {/* Daily Plan & Alarms Section */}
       <section className="card p-4">
