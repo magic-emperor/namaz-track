@@ -328,6 +328,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         >
           {demoMode ? 'Exit preview' : 'Switch profile / Sign out'}
         </button>
+
+        <p className="pt-1 text-center text-[11.5px] text-[var(--text-muted)]">
+          My Journey to Allah · Version 1.4.3
+        </p>
       </section>
     </div>
   );

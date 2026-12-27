@@ -11,6 +11,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'masked-icon.svg'],
       manifest: {
+        id: '/',
         name: 'My Journey to Allah',
         short_name: 'Journey',
         description: 'Consistency over perfection. Daily Salah, Tahajjud, Sadqah & reflection tracker.',
@@ -20,6 +21,7 @@ export default defineConfig({
         orientation: 'portrait',
         start_url: '/',
         scope: '/',
+        categories: ['lifestyle', 'productivity'],
         icons: [
           {
             src: 'pwa-192x192.png',
