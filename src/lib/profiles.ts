@@ -1,54 +1,78 @@
-export interface QuickProfile {
-  id: 'faizan' | 'mehnaz';
+export interface SavedAccount {
+  email: string;
   name: string;
-  initial: string;
-  envEmail: string;
+  lastUsedAt: string;
 }
 
-const PROFILE_EMAIL_PREFIX = 'journey-profile-email-';
+const SAVED_ACCOUNTS_KEY = 'journey-saved-accounts-v1';
 
-export const QUICK_PROFILES: QuickProfile[] = [
-  {
-    id: 'faizan',
-    name: 'Faizan',
-    initial: 'F',
-    envEmail: import.meta.env.VITE_FAIZAN_EMAIL?.trim() ?? '',
-  },
-  {
-    id: 'mehnaz',
-    name: 'Mehnaz',
-    initial: 'M',
-    envEmail: import.meta.env.VITE_MEHNAZ_EMAIL?.trim() ?? '',
-  },
-];
+export function deriveDisplayName(email: string): string {
+  const lower = email.trim().toLowerCase();
+  if (lower.includes('faizan')) return 'Faizan';
+  if (lower.includes('mehnaz')) return 'Mehnaz';
 
-export function getSavedProfileEmail(profileId: QuickProfile['id']): string {
-  const profile = QUICK_PROFILES.find((p) => p.id === profileId);
-  if (profile?.envEmail) return profile.envEmail;
+  const prefix = email.split('@')[0] ?? 'Member';
+  const cleaned = prefix.replace(/[._-]+/g, ' ').trim();
+  if (!cleaned) return 'Member';
+  return cleaned
+    .split(/\s+/)[0]
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+export function loadSavedAccounts(): SavedAccount[] {
   try {
-    return localStorage.getItem(`${PROFILE_EMAIL_PREFIX}${profileId}`)?.trim() ?? '';
+    const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SavedAccount[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((a) => a && typeof a.email === 'string' && typeof a.name === 'string')
+      .sort((a, b) => (a.lastUsedAt < b.lastUsedAt ? 1 : -1));
   } catch {
-    return '';
+    return [];
   }
 }
 
-export function saveProfileEmail(profileId: QuickProfile['id'], email: string): void {
-  const clean = email.trim();
-  if (!clean) return;
+function writeSavedAccounts(accounts: SavedAccount[]): void {
   try {
-    localStorage.setItem(`${PROFILE_EMAIL_PREFIX}${profileId}`, clean);
+    if (accounts.length === 0) {
+      localStorage.removeItem(SAVED_ACCOUNTS_KEY);
+    } else {
+      localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(accounts));
+    }
   } catch {
     // Ignore storage errors
   }
 }
 
+export function rememberAccount(email: string, preferredName?: string): SavedAccount[] {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) return loadSavedAccounts();
+
+  const existing = loadSavedAccounts();
+  const previous = existing.find((a) => a.email.toLowerCase() === cleanEmail);
+  const name = preferredName?.trim() || previous?.name || deriveDisplayName(cleanEmail);
+
+  const next: SavedAccount[] = [
+    { email: cleanEmail, name, lastUsedAt: new Date().toISOString() },
+    ...existing.filter((a) => a.email.toLowerCase() !== cleanEmail),
+  ];
+
+  writeSavedAccounts(next);
+  return next;
+}
+
+export function forgetAccount(email: string): SavedAccount[] {
+  const cleanEmail = email.trim().toLowerCase();
+  const next = loadSavedAccounts().filter((a) => a.email.toLowerCase() !== cleanEmail);
+  writeSavedAccounts(next);
+  return next;
+}
+
 export function resolveDisplayName(email?: string | null): string | null {
   if (!email) return null;
-  const lower = email.trim().toLowerCase();
-  for (const profile of QUICK_PROFILES) {
-    const saved = getSavedProfileEmail(profile.id).toLowerCase();
-    if (saved && saved === lower) return profile.name;
-    if (lower.startsWith(`${profile.id}@`) || lower.includes(profile.id)) return profile.name;
-  }
-  return null;
+  const cleanEmail = email.trim().toLowerCase();
+  const saved = loadSavedAccounts().find((a) => a.email.toLowerCase() === cleanEmail);
+  if (saved?.name) return saved.name;
+  return deriveDisplayName(cleanEmail);
 }
