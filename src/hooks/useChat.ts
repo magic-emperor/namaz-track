@@ -1,0 +1,420 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import type { ChatKind, ChatMessage, SharedQuote } from '../types';
+import { supabase } from '../lib/supabase';
+import {
+  compressImage,
+  deleteChatMedia,
+  getSignedMediaUrl,
+  uploadChatMedia,
+  validateMediaFile,
+} from '../lib/media';
+import { playGentleAlarmChime, sendBrowserNotification } from '../lib/times';
+
+const DEMO_CHAT_KEY = 'journey-demo-chat-v1';
+
+interface ToastNotice {
+  id: string;
+  title: string;
+  body: string;
+}
+
+interface UseChatParams {
+  user: User | null;
+  senderName: string;
+  demoMode: boolean;
+  isChatOpen: boolean;
+}
+
+export function useChat({ user, senderName, demoMode, isChatOpen }: UseChatParams) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sharedQuotes, setSharedQuotes] = useState<SharedQuote[]>([]);
+  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
+  const [unreadChat, setUnreadChat] = useState<number>(0);
+  const [unreadQuotes, setUnreadQuotes] = useState<number>(0);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [uploading, setUploading] = useState<boolean>(false);
+
+  const showToast = useCallback((title: string, body: string) => {
+    const notice = { id: String(Date.now()), title, body };
+    setToast(notice);
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.id === notice.id ? null : prev));
+    }, 4500);
+  }, []);
+
+  const loadSignedUrlsFor = useCallback(async (items: ChatMessage[]) => {
+    const missing = items.filter((m) => m.media_path);
+    if (missing.length === 0) return;
+
+    const updates: Record<string, string> = {};
+    await Promise.all(
+      missing.map(async (m) => {
+        if (!m.media_path) return;
+        const url = await getSignedMediaUrl(m.media_path);
+        if (url) updates[m.media_path] = url;
+      })
+    );
+
+    if (Object.keys(updates).length > 0) {
+      setMediaUrls((prev) => ({ ...prev, ...updates }));
+    }
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    if (demoMode) {
+      try {
+        const raw = localStorage.getItem(DEMO_CHAT_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            messages: ChatMessage[];
+            sharedQuotes: SharedQuote[];
+          };
+          setMessages(parsed.messages ?? []);
+          setSharedQuotes(parsed.sharedQuotes ?? []);
+          return;
+        }
+      } catch {
+        // Ignore
+      }
+      setMessages([
+        {
+          id: 'demo-chat-1',
+          sender_name: 'Mehnaz',
+          kind: 'question',
+          body: 'Assalamu Alaikum! Should we read Surah Al-Mulk together every night at 9:30 PM?',
+          created_at: new Date(Date.now() - 3600 * 1000 * 2).toISOString(),
+        },
+        {
+          id: 'demo-chat-2',
+          sender_name: 'Faizan',
+          kind: 'text',
+          body: 'Wa Alaikum Assalam! Yes, inshaAllah — I set a daily alarm for 9:30 PM.',
+          created_at: new Date(Date.now() - 3600 * 1000).toISOString(),
+        },
+      ]);
+      return;
+    }
+
+    if (!user || !supabase) return;
+
+    const [mRes, qRes] = await Promise.all([
+      supabase.from('chat_messages').select('*').order('created_at', { ascending: true }).limit(250),
+      supabase.from('shared_quotes').select('*').order('created_at', { ascending: false }).limit(150),
+    ]);
+
+    if (!mRes.error && mRes.data) {
+      const list = mRes.data as ChatMessage[];
+      setMessages(list);
+      void loadSignedUrlsFor(list);
+    }
+    if (!qRes.error && qRes.data) {
+      setSharedQuotes(qRes.data as SharedQuote[]);
+    }
+  }, [demoMode, loadSignedUrlsFor, user]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (isChatOpen) setUnreadChat(0);
+  }, [isChatOpen]);
+
+  // Supabase Realtime subscriptions for live chat & shared quotes
+  useEffect(() => {
+    if (demoMode || !user || !supabase) return;
+    const client = supabase;
+
+    const channel = client
+      .channel('journey-live-updates')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'chat_messages' },
+        (payload) => {
+          const msg = payload.new as ChatMessage;
+          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          if (msg.media_path) {
+            void getSignedMediaUrl(msg.media_path).then((url) => {
+              if (url && msg.media_path) {
+                setMediaUrls((prev) => ({ ...prev, [msg.media_path!]: url }));
+              }
+            });
+          }
+          if (msg.sender_id !== user.id) {
+            if (!isChatOpen) setUnreadChat((c) => c + 1);
+            const preview =
+              msg.kind === 'photo'
+                ? 'Sent a photo'
+                : msg.kind === 'video'
+                ? 'Sent a video'
+                : msg.kind === 'voice'
+                ? 'Sent a voice note'
+                : msg.body;
+            const title =
+              msg.kind === 'question'
+                ? `New question from ${msg.sender_name}`
+                : `${msg.sender_name}`;
+            showToast(title, preview);
+            playGentleAlarmChime();
+            sendBrowserNotification(title, preview);
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'chat_messages' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string })?.id;
+          if (oldId) setMessages((prev) => prev.filter((m) => m.id !== oldId));
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'shared_quotes' },
+        (payload) => {
+          const q = payload.new as SharedQuote;
+          setSharedQuotes((prev) => (prev.some((x) => x.id === q.id) ? prev : [q, ...prev]));
+          if (q.author_id !== user.id) {
+            setUnreadQuotes((c) => c + 1);
+            showToast(`New quote from ${q.author_name}`, q.text);
+            sendBrowserNotification(`New quote from ${q.author_name}`, q.text);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }, [demoMode, isChatOpen, showToast, user]);
+
+  const persistDemo = (nextMsgs: ChatMessage[], nextQuotes: SharedQuote[]) => {
+    if (!demoMode) return;
+    try {
+      localStorage.setItem(
+        DEMO_CHAT_KEY,
+        JSON.stringify({ messages: nextMsgs, sharedQuotes: nextQuotes })
+      );
+    } catch {
+      // Ignore
+    }
+  };
+
+  const sendTextMessage = useCallback(
+    async (
+      body: string,
+      kind: Extract<ChatKind, 'text' | 'question'> = 'text',
+      replyToId?: string | null
+    ): Promise<string | null> => {
+      const clean = body.trim();
+      if (!clean) return null;
+
+      if (demoMode) {
+        const created: ChatMessage = {
+          id: `demo-chat-${Date.now()}`,
+          sender_name: senderName,
+          kind,
+          body: clean,
+          reply_to_id: replyToId ?? null,
+          created_at: new Date().toISOString(),
+        };
+        const next = [...messages, created];
+        setMessages(next);
+        persistDemo(next, sharedQuotes);
+        return null;
+      }
+
+      if (!supabase || !user) return 'Not signed in.';
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .insert({
+          sender_name: senderName,
+          kind,
+          body: clean,
+          reply_to_id: replyToId ?? null,
+        })
+        .select()
+        .single();
+      if (error || !data) return error?.message ?? 'Could not send message.';
+      const msg = data as ChatMessage;
+      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      return null;
+    },
+    [demoMode, messages, senderName, sharedQuotes, user]
+  );
+
+  const sendMediaMessage = useCallback(
+    async (
+      rawFile: File | Blob,
+      kind: 'photo' | 'video' | 'voice',
+      caption = '',
+      durationSec?: number
+    ): Promise<string | null> => {
+      const sizeErr = validateMediaFile(rawFile, kind);
+      if (sizeErr) return sizeErr;
+
+      if (demoMode) {
+        const objectUrl = URL.createObjectURL(rawFile);
+        const fakePath = `demo-${Date.now()}`;
+        setMediaUrls((prev) => ({ ...prev, [fakePath]: objectUrl }));
+        const created: ChatMessage = {
+          id: `demo-chat-${Date.now()}`,
+          sender_name: senderName,
+          kind,
+          body: caption.trim(),
+          media_path: fakePath,
+          media_mime: rawFile.type || (kind === 'voice' ? 'audio/webm' : 'application/octet-stream'),
+          media_size: rawFile.size,
+          duration_sec: durationSec ?? null,
+          created_at: new Date().toISOString(),
+        };
+        const next = [...messages, created];
+        setMessages(next);
+        persistDemo(next, sharedQuotes);
+        return null;
+      }
+
+      if (!supabase || !user) return 'Not signed in.';
+      setUploading(true);
+      try {
+        const blobToUpload =
+          kind === 'photo' && rawFile instanceof File ? await compressImage(rawFile) : rawFile;
+        const mime =
+          kind === 'photo' && blobToUpload.type === 'image/jpeg'
+            ? 'image/jpeg'
+            : rawFile.type || (kind === 'voice' ? 'audio/webm' : kind === 'video' ? 'video/mp4' : 'image/jpeg');
+        const ext =
+          mime.includes('jpeg') || mime.includes('jpg')
+            ? 'jpg'
+            : mime.includes('png')
+            ? 'png'
+            : mime.includes('webp')
+            ? 'webp'
+            : mime.includes('mp4')
+            ? 'mp4'
+            : mime.includes('quicktime')
+            ? 'mov'
+            : mime.includes('ogg')
+            ? 'ogg'
+            : mime.includes('mpeg')
+            ? 'mp3'
+            : 'webm';
+
+        const uploaded = await uploadChatMedia(user.id, blobToUpload, ext, mime);
+        if (uploaded.error) return uploaded.error;
+
+        const { data, error } = await supabase
+          .from('chat_messages')
+          .insert({
+            sender_name: senderName,
+            kind,
+            body: caption.trim(),
+            media_path: uploaded.path,
+            media_mime: mime,
+            media_size: uploaded.size,
+            duration_sec: durationSec ?? null,
+          })
+          .select()
+          .single();
+
+        if (error || !data) {
+          await deleteChatMedia(uploaded.path);
+          return error?.message ?? 'Could not save message.';
+        }
+
+        const msg = data as ChatMessage;
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        const signed = await getSignedMediaUrl(uploaded.path);
+        if (signed) {
+          setMediaUrls((prev) => ({ ...prev, [uploaded.path]: signed }));
+        }
+        return null;
+      } finally {
+        setUploading(false);
+      }
+    },
+    [demoMode, messages, senderName, sharedQuotes, user]
+  );
+
+  const deleteMessage = useCallback(
+    async (msg: ChatMessage) => {
+      if (demoMode) {
+        const next = messages.filter((m) => m.id !== msg.id);
+        setMessages(next);
+        persistDemo(next, sharedQuotes);
+        return;
+      }
+      if (!supabase) return;
+      const { error } = await supabase.from('chat_messages').delete().eq('id', msg.id);
+      if (!error) {
+        setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+        if (msg.media_path) {
+          await deleteChatMedia(msg.media_path);
+        }
+      }
+    },
+    [demoMode, messages, sharedQuotes]
+  );
+
+  const addSharedQuote = useCallback(
+    async (input: {
+      text: string;
+      source: string;
+      theme: string;
+      arabic?: string;
+      kind?: 'quote' | 'verse';
+    }): Promise<string | null> => {
+      if (!input.text.trim()) return 'Please write a quote.';
+
+      const clean = {
+        author_name: senderName,
+        kind: input.kind ?? 'quote',
+        arabic: input.arabic?.trim() || null,
+        text: input.text.trim(),
+        source: input.source.trim() || 'Shared reminder',
+        theme: input.theme.trim() || 'Reminder',
+      };
+
+      if (demoMode) {
+        const created: SharedQuote = {
+          id: `demo-sq-${Date.now()}`,
+          ...clean,
+          created_at: new Date().toISOString(),
+        };
+        const next = [created, ...sharedQuotes];
+        setSharedQuotes(next);
+        persistDemo(messages, next);
+        return null;
+      }
+
+      if (!supabase || !user) return 'Not signed in.';
+      const { data, error } = await supabase.from('shared_quotes').insert(clean).select().single();
+      if (error || !data) return error?.message ?? 'Could not share quote.';
+      const q = data as SharedQuote;
+      setSharedQuotes((prev) => (prev.some((x) => x.id === q.id) ? prev : [q, ...prev]));
+      return null;
+    },
+    [demoMode, messages, senderName, sharedQuotes, user]
+  );
+
+  const totalStorageBytes = messages.reduce((sum, m) => sum + (m.media_size ?? 0), 0);
+
+  return {
+    messages,
+    sharedQuotes,
+    mediaUrls,
+    unreadChat,
+    unreadQuotes,
+    clearUnreadQuotes: () => setUnreadQuotes(0),
+    toast,
+    dismissToast: () => setToast(null),
+    uploading,
+    totalStorageBytes,
+    reload: loadAll,
+    sendTextMessage,
+    sendMediaMessage,
+    deleteMessage,
+    addSharedQuote,
+  };
+}

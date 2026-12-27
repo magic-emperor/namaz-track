@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { CURRENCY_OPTIONS, type ThemePreference, type UserSettings } from '../types';
+import { ArrowLeft } from 'lucide-react';
+import type { ThemePreference, UserSettings } from '../types';
+import { DatePickerField } from './DatePickerField';
+import { ConfirmModal } from './ConfirmModal';
 
 interface SettingsViewProps {
   today: string;
@@ -8,6 +11,7 @@ interface SettingsViewProps {
   demoMode: boolean;
   settings: UserSettings;
   themePreference: ThemePreference;
+  onBack: () => void;
   onChangeTheme: (next: ThemePreference) => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => Promise<string | null>;
   onExportJson: () => void;
@@ -22,6 +26,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   demoMode,
   settings,
   themePreference,
+  onBack,
   onChangeTheme,
   onUpdateSettings,
   onExportJson,
@@ -30,24 +35,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const [rateDraft, setRateDraft] = useState<string>(String(settings.sadqah_rate));
   const [status, setStatus] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const showSaved = (msg = 'Saved') => {
     setStatus(msg);
-    window.setTimeout(() => setStatus(null), 2000);
+    window.setTimeout(() => setStatus(null), 2200);
   };
 
   const handleRateSave = async () => {
     const parsed = Math.max(0, Math.floor(Number(rateDraft)));
     if (!Number.isFinite(parsed)) return;
-    await onUpdateSettings({ sadqah_rate: parsed });
+    await onUpdateSettings({ sadqah_rate: parsed, currency_code: 'INR', currency_symbol: '₹' });
     setRateDraft(String(parsed));
-    showSaved();
-  };
-
-  const handleCurrencyChange = async (code: string) => {
-    const found = CURRENCY_OPTIONS.find((c) => c.code === code);
-    if (!found) return;
-    await onUpdateSettings({ currency_code: found.code, currency_symbol: found.symbol });
     showSaved();
   };
 
@@ -58,14 +57,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-4 px-5 pt-4 pb-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Settings</h1>
-          <span className="text-[13px] text-[var(--text-muted)]">
-            {status || 'Preferences & account'}
-          </span>
-        </div>
+    <div className="flex flex-col gap-3 px-5 pt-2 pb-6">
+      <ConfirmModal
+        open={confirmReset}
+        title="Reset sample data?"
+        description="Preview entries will return to the starting defaults."
+        confirmLabel="Reset"
+        onConfirm={() => {
+          setConfirmReset(false);
+          onResetDemo();
+          showSaved('Reset');
+        }}
+        onCancel={() => setConfirmReset(false)}
+      />
+
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex w-fit items-center gap-1.5 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text)]"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        More
+      </button>
+
+      <div>
+        <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Settings</h1>
+        <span className="text-[13px] text-[var(--text-muted)]">
+          {status || 'Preferences & account'}
+        </span>
       </div>
 
       {/* Appearance */}
@@ -87,8 +106,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   key={id}
                   type="button"
-                  onClick={() => handleThemePick(id)}
-                  className="min-h-[46px] rounded-[14px] border border-[var(--accent)] text-[14px] font-semibold transition-colors"
+                  onClick={() => void handleThemePick(id)}
+                  className="min-h-[44px] rounded-[14px] border border-[var(--accent)] text-[14px] font-semibold transition-colors"
                   style={
                     active
                       ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }
@@ -105,7 +124,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--bg)] px-4 py-3">
           <div>
             <div className="text-[14px] font-semibold text-[var(--text)]">Show Hijri date</div>
-            <div className="text-[12px] text-[var(--text-muted)]">Umm al-Qura calendar</div>
+            <div className="text-[12px] text-[var(--text-muted)]">Umm al-Qura Islamic calendar</div>
           </div>
           <input
             type="checkbox"
@@ -119,16 +138,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </label>
       </section>
 
-      {/* Sadqah */}
-      <section className="card p-4 space-y-3.5">
-        <h2 className="font-display text-[20px] text-[var(--text)]">Sadqah rules</h2>
+      {/* Sadqah (INR Only) */}
+      <section className="card p-4 space-y-4">
+        <h2 className="font-display text-[20px] text-[var(--text)]">Sadqah rules (INR ₹)</h2>
 
         <div>
           <label
             htmlFor="setting-rate"
             className="block text-[13px] font-semibold text-[var(--text)]"
           >
-            Amount per missed Tahajjud night
+            Amount per missed Tahajjud night (₹)
           </label>
           <div className="mt-1.5 flex gap-2">
             <input
@@ -142,49 +161,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             />
             <button
               type="button"
-              onClick={handleRateSave}
-              className="min-w-[82px] rounded-[14px] font-semibold text-[14px]"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+              onClick={() => void handleRateSave()}
+              className="btn-primary min-w-[82px] px-4 text-[14px]"
             >
               Save
             </button>
           </div>
+          <p className="mt-1 text-[12px] text-[var(--text-muted)]">
+            Tracked in Indian Rupees (₹ INR).
+          </p>
         </div>
 
-        <label className="block">
-          <span className="text-[13px] font-semibold text-[var(--text)]">Currency</span>
-          <select
-            value={settings.currency_code}
-            onChange={(e) => handleCurrencyChange(e.target.value)}
-            className="field mt-1.5 text-[15px]"
-          >
-            {CURRENCY_OPTIONS.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="block">
-          <span className="text-[13px] font-semibold text-[var(--text)]">Counting start date</span>
-          <input
-            type="date"
-            max={today}
-            value={settings.start_date}
-            onChange={async (e) => {
-              if (!e.target.value) return;
-              await onUpdateSettings({ start_date: e.target.value });
-              showSaved();
-            }}
-            className="field mt-1.5 text-[15px]"
-          />
-        </label>
+        <DatePickerField
+          label="Counting start date"
+          value={settings.start_date}
+          max={today}
+          onChange={async (iso) => {
+            await onUpdateSettings({ start_date: iso });
+            showSaved();
+          }}
+        />
       </section>
 
       {/* Data & Account */}
-      <section className="card p-4 space-y-2.5">
-        <h2 className="font-display text-[20px] text-[var(--text)] mb-1">Data & account</h2>
+      <section className="card p-4 space-y-3">
+        <h2 className="font-display text-[20px] text-[var(--text)]">Data &amp; account</h2>
 
         {demoMode ? (
           <p className="rounded-[12px] bg-[var(--accent-soft)] px-3.5 py-2.5 text-[13px] text-[var(--text)]">
@@ -195,28 +196,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {displayName && (
               <div className="font-display text-[18px] text-[var(--text)]">{displayName}</div>
             )}
-            <div>Signed in as <strong className="text-[var(--text)]">{userEmail}</strong></div>
+            <div>
+              Signed in as <strong className="text-[var(--text)]">{userEmail}</strong>
+            </div>
           </div>
         ) : null}
 
-        <button
-          type="button"
-          onClick={onExportJson}
-          className="min-h-[48px] w-full rounded-[14px] border border-[var(--border)] bg-[var(--bg)] font-semibold text-[14px] text-[var(--text)] transition hover:border-[var(--accent)]"
-        >
-          Export backup (JSON)
-        </button>
+        <div>
+          <button type="button" onClick={onExportJson} className="btn-outline w-full text-[14px]">
+            Export backup (JSON)
+          </button>
+          <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">
+            Downloads a safe personal copy of all your prayers, reflections, Sadqah payments, and
+            settings to your device so you never lose your history.
+          </p>
+        </div>
 
         {demoMode && (
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm('Reset preview sample data back to defaults?')) {
-                onResetDemo();
-                showSaved('Reset');
-              }
-            }}
-            className="min-h-[48px] w-full rounded-[14px] border border-[var(--border)] bg-[var(--bg)] font-semibold text-[14px] text-[var(--text)] transition hover:border-[var(--accent)]"
+            onClick={() => setConfirmReset(true)}
+            className="btn-outline w-full text-[14px]"
           >
             Reset sample data
           </button>

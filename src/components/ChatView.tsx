@@ -1,0 +1,747 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Download,
+  HelpCircle,
+  Image as ImageIcon,
+  Loader2,
+  Mic,
+  Reply,
+  Send,
+  Square,
+  Trash2,
+  Video,
+  X,
+} from 'lucide-react';
+import type { ChatKind, ChatMessage } from '../types';
+import { formatBytes } from '../lib/media';
+import { VoiceNotePlayer } from './VoiceNotePlayer';
+import { ConfirmModal } from './ConfirmModal';
+
+interface ChatViewProps {
+  currentUserId?: string;
+  currentSenderName: string;
+  messages: ChatMessage[];
+  mediaUrls: Record<string, string>;
+  uploading: boolean;
+  onSendText: (
+    body: string,
+    kind?: Extract<ChatKind, 'text' | 'question'>,
+    replyToId?: string | null
+  ) => Promise<string | null>;
+  onSendMedia: (
+    file: File | Blob,
+    kind: 'photo' | 'video' | 'voice',
+    caption?: string,
+    durationSec?: number
+  ) => Promise<string | null>;
+  onDeleteMessage: (msg: ChatMessage) => Promise<void>;
+}
+
+function formatMsgTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString('en-IN', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+  } catch {
+    return '';
+  }
+}
+
+function previewSnippet(msg: ChatMessage): string {
+  if (msg.body) return msg.body;
+  if (msg.kind === 'photo') return 'Photo';
+  if (msg.kind === 'video') return 'Video';
+  if (msg.kind === 'voice') return `Voice note${msg.duration_sec ? ` (${msg.duration_sec}s)` : ''}`;
+  return 'Message';
+}
+
+export const ChatView: React.FC<ChatViewProps> = ({
+  currentUserId,
+  currentSenderName,
+  messages,
+  mediaUrls,
+  uploading,
+  onSendText,
+  onSendMedia,
+  onDeleteMessage,
+}) => {
+  const [filter, setFilter] = useState<'all' | 'questions' | 'media'>('all');
+  const [text, setText] = useState('');
+  const [isQuestionMode, setIsQuestionMode] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  // Swipe-left to reply state
+  const [swipingId, setSwipingId] = useState<string | null>(null);
+  const [swipeOffset, setSwipeOffset] = useState<number>(0);
+  const touchStartXRef = useRef<number>(0);
+  const touchStartYRef = useRef<number>(0);
+
+  // Voice recording state
+  const [recording, setRecording] = useState(false);
+  const [recordSec, setRecordSec] = useState(0);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+  const cancelledRef = useRef(false);
+
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const messageById = useMemo(() => {
+    const map = new Map<string, ChatMessage>();
+    for (const m of messages) map.set(m.id, m);
+    return map;
+  }, [messages]);
+
+  const visibleMessages = useMemo(() => {
+    if (filter === 'questions') return messages.filter((m) => m.kind === 'question');
+    if (filter === 'media') {
+      return messages.filter((m) => m.kind === 'photo' || m.kind === 'video' || m.kind === 'voice');
+    }
+    return messages;
+  }, [filter, messages]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [visibleMessages.length]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearInterval(timerRef.current);
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        cancelledRef.current = true;
+        recorderRef.current.stop();
+      }
+    };
+  }, []);
+
+  const triggerReply = (msg: ChatMessage) => {
+    setReplyingTo(msg);
+    window.setTimeout(() => inputRef.current?.focus(), 60);
+  };
+
+  const handleTouchStart = (msgId: string, e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0].clientX;
+    touchStartYRef.current = e.touches[0].clientY;
+    setSwipingId(msgId);
+    setSwipeOffset(0);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!swipingId) return;
+    const dx = e.touches[0].clientX - touchStartXRef.current;
+    const dy = Math.abs(e.touches[0].clientY - touchStartYRef.current);
+    if (dy > 36) return;
+    if (dx < 0) {
+      setSwipeOffset(Math.max(-68, dx));
+    }
+  };
+
+  const handleTouchEnd = (msg: ChatMessage) => {
+    if (swipeOffset <= -48) {
+      if ('vibrate' in navigator) navigator.vibrate(15);
+      triggerReply(msg);
+    }
+    setSwipingId(null);
+    setSwipeOffset(0);
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setError(null);
+    const body = text;
+    const replyId = replyingTo?.id ?? null;
+    setText('');
+    setReplyingTo(null);
+    const err = await onSendText(body, isQuestionMode ? 'question' : 'text', replyId);
+    if (err) setError(err);
+    else setIsQuestionMode(false);
+  };
+
+  const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>, kind: 'photo' | 'video') => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    const err = await onSendMedia(file, kind, text);
+    if (err) setError(err);
+    else setText('');
+  };
+
+  const startVoiceRecord = async () => {
+    setError(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setError('Voice recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : '';
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      chunksRef.current = [];
+      cancelledRef.current = false;
+      const startTs = Date.now();
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (timerRef.current) window.clearInterval(timerRef.current);
+        setRecording(false);
+        const dur = Math.max(1, Math.round((Date.now() - startTs) / 1000));
+        setRecordSec(0);
+        if (cancelledRef.current || chunksRef.current.length === 0) return;
+        const mime = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: mime });
+        void onSendMedia(blob, 'voice', '', dur).then((err) => {
+          if (err) setError(err);
+        });
+      };
+
+      recorder.start();
+      recorderRef.current = recorder;
+      setRecording(true);
+      setRecordSec(0);
+      timerRef.current = window.setInterval(() => setRecordSec((s) => s + 1), 1000);
+    } catch {
+      setError('Microphone permission denied.');
+    }
+  };
+
+  const stopVoiceRecord = (cancel: boolean) => {
+    cancelledRef.current = cancel;
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+  };
+
+  const filterHint =
+    filter === 'questions'
+      ? 'Deen questions between you both. Swipe left or tap reply to answer.'
+      : filter === 'media'
+      ? 'Photos, videos, and voice notes shared between you both.'
+      : 'Swipe left on any message (or tap reply) to answer it directly.';
+
+  return (
+    <div className="flex flex-col px-5 pt-2 pb-4 min-h-[calc(100dvh-146px)]">
+      {/* Custom themed Delete Confirmation Popup */}
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete this message?"
+        description={
+          deleteTarget?.media_path
+            ? 'This message and its media file will be permanently deleted.'
+            : 'This will remove the message for both of you.'
+        }
+        confirmLabel="Delete"
+        danger
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target) void onDeleteMessage(target);
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* Fullscreen Photo Lightbox */}
+      {lightboxUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-4"
+        >
+          <div className="mb-3 flex w-full max-w-[430px] items-center justify-end gap-2">
+            <a
+              href={lightboxUrl}
+              download="shared-photo"
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-white/25"
+            >
+              <Download className="h-4 w-4" />
+              Save
+            </a>
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              aria-label="Close photo"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <img
+            src={lightboxUrl}
+            alt="Full size preview"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[82dvh] max-w-full rounded-[16px] object-contain"
+          />
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="mb-2.5">
+        <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Chat</h1>
+        <span className="text-[13px] text-[var(--text-muted)]">
+          Private chat · Faizan &amp; Mehnaz
+        </span>
+      </div>
+
+      {/* Filter Pills */}
+      <div className="mb-1.5 flex gap-1.5">
+        {(
+          [
+            { id: 'all', label: 'All' },
+            { id: 'questions', label: 'Questions' },
+            { id: 'media', label: 'Media' },
+          ] as const
+        ).map((f) => {
+          const active = filter === f.id;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className="min-h-[36px] rounded-[12px] border px-3.5 text-[13px] font-semibold"
+              style={
+                active
+                  ? {
+                      backgroundColor: 'var(--accent)',
+                      borderColor: 'var(--accent)',
+                      color: 'var(--accent-contrast)',
+                    }
+                  : {
+                      backgroundColor: 'var(--surface)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--text-muted)',
+                    }
+              }
+            >
+              {f.label}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mb-3 text-[12px] text-[var(--text-muted)]">{filterHint}</p>
+
+      {/* Messages List */}
+      <div className="flex-1 space-y-3 overflow-x-hidden overflow-y-auto pb-4">
+        {visibleMessages.length === 0 ? (
+          <div className="card p-6 text-center text-[14px] text-[var(--text-muted)]">
+            {filter === 'questions'
+              ? 'No Deen questions asked yet. Tap "Ask a Question" below to send one.'
+              : filter === 'media'
+              ? 'No photos, videos, or voice notes shared yet.'
+              : 'No messages yet. Say Assalamu Alaikum, ask a question, or send a voice note.'}
+          </div>
+        ) : (
+          visibleMessages.map((msg) => {
+            const isMine =
+              (currentUserId && msg.sender_id === currentUserId) ||
+              (!msg.sender_id && msg.sender_name === currentSenderName);
+            const url = msg.media_path ? mediaUrls[msg.media_path] : undefined;
+            const repliedMsg = msg.reply_to_id ? messageById.get(msg.reply_to_id) : undefined;
+            const offset = swipingId === msg.id ? swipeOffset : 0;
+
+            return (
+              <div
+                key={msg.id}
+                id={`msg-${msg.id}`}
+                onTouchStart={(e) => handleTouchStart(msg.id, e)}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={() => handleTouchEnd(msg)}
+                className={`relative flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+              >
+                {/* Swipe reply indicator */}
+                {swipingId === msg.id && offset < -12 && (
+                  <div
+                    className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-opacity"
+                    style={{ opacity: Math.min(1, Math.abs(offset) / 48) }}
+                  >
+                    <Reply className="h-4 w-4" />
+                  </div>
+                )}
+
+                <div
+                  className="max-w-[88%] rounded-[20px] px-3 py-2.5 text-[14px] leading-relaxed transition-transform duration-150"
+                  style={{
+                    transform: offset ? `translateX(${offset}px)` : undefined,
+                    ...(msg.kind === 'question'
+                      ? isMine
+                        ? {
+                            backgroundColor: 'var(--night)',
+                            border: '1px solid var(--gold)',
+                            color: 'var(--night-text)',
+                          }
+                        : {
+                            backgroundColor: 'var(--gold-soft)',
+                            border: '1px solid var(--gold)',
+                            color: 'var(--text)',
+                          }
+                      : isMine
+                      ? {
+                          backgroundColor: 'var(--accent)',
+                          color: 'var(--accent-contrast)',
+                        }
+                      : {
+                          backgroundColor: 'var(--surface)',
+                          border: '1px solid var(--border)',
+                          color: 'var(--text)',
+                        }),
+                  }}
+                >
+                  <div className="mb-1.5 flex items-center justify-between gap-3 px-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold opacity-85">
+                        {msg.sender_name}
+                      </span>
+                      {msg.kind === 'question' && (
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                          style={{ backgroundColor: 'var(--gold)', color: '#0F1612' }}
+                        >
+                          Question
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Reply to message"
+                        onClick={() => triggerReply(msg)}
+                        className="opacity-65 transition hover:opacity-100"
+                      >
+                        <Reply className="h-3.5 w-3.5" />
+                      </button>
+                      {isMine && (
+                        <button
+                          type="button"
+                          aria-label="Delete message"
+                          onClick={() => setDeleteTarget(msg)}
+                          className="opacity-65 transition hover:opacity-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quoted Reply inside Bubble */}
+                  {repliedMsg && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        document
+                          .getElementById(`msg-${repliedMsg.id}`)
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                      }
+                      className="mb-2 block w-full rounded-[10px] border-l-2 px-2.5 py-1.5 text-left text-[12px]"
+                      style={{
+                        borderColor: 'var(--gold)',
+                        backgroundColor: isMine ? 'rgba(15, 22, 18, 0.16)' : 'var(--bg)',
+                      }}
+                    >
+                      <div className="font-semibold opacity-90">{repliedMsg.sender_name}</div>
+                      <div className="truncate opacity-80">{previewSnippet(repliedMsg)}</div>
+                    </button>
+                  )}
+
+                  {/* Photo Card */}
+                  {msg.kind === 'photo' && (
+                    <div className="mb-1.5 overflow-hidden rounded-[14px] bg-black/15">
+                      {url ? (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setLightboxUrl(url)}
+                            className="block w-full"
+                            aria-label="View photo full screen"
+                          >
+                            <img
+                              src={url}
+                              alt={msg.body || 'Shared photo'}
+                              className="max-h-[280px] w-full object-cover"
+                            />
+                          </button>
+                          <div className="flex items-center justify-between bg-black/45 px-2.5 py-1.5 text-[11px] text-white backdrop-blur-sm">
+                            <span className="tabular-nums">
+                              Photo{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
+                            </span>
+                            <a
+                              href={url}
+                              download="shared-photo"
+                              className="inline-flex items-center gap-1 font-semibold hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              Save
+                            </a>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="px-6 py-8 text-center text-[12px] opacity-75">
+                          Loading photo…
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Video Card */}
+                  {msg.kind === 'video' && (
+                    <div className="mb-1.5 overflow-hidden rounded-[14px] border border-black/15 bg-black">
+                      {url ? (
+                        <>
+                          <video
+                            src={url}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="max-h-[280px] w-full bg-black"
+                          />
+                          <div className="flex items-center justify-between bg-[var(--night)] px-3 py-1.5 text-[11px] text-[var(--night-text)]">
+                            <span className="tabular-nums">
+                              Video{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
+                            </span>
+                            <a
+                              href={url}
+                              download="shared-video"
+                              className="inline-flex items-center gap-1 font-semibold text-[var(--gold)] hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              Save
+                            </a>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="px-6 py-8 text-center text-[12px] text-white/75">
+                          Loading video…
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Custom Voice Note Player */}
+                  {msg.kind === 'voice' && (
+                    <div className="my-0.5">
+                      {url ? (
+                        <VoiceNotePlayer
+                          src={url}
+                          durationSec={msg.duration_sec}
+                          fileSize={msg.media_size}
+                          isMine={isMine}
+                        />
+                      ) : (
+                        <div className="px-3 py-2 text-[12px] opacity-75">
+                          Loading voice note…
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {msg.body && (
+                    <p className="mt-1 whitespace-pre-wrap break-words px-0.5">{msg.body}</p>
+                  )}
+                </div>
+                <span className="mt-0.5 px-1 text-[11px] text-[var(--text-muted)]">
+                  {formatMsgTime(msg.created_at)}
+                </span>
+              </div>
+            );
+          })
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      {/* Error or Uploading Bar */}
+      {error && (
+        <div
+          role="alert"
+          className="mb-2 flex items-center justify-between rounded-[12px] px-3 py-2 text-[12px]"
+          style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+        >
+          <span>{error}</span>
+          <button type="button" onClick={() => setError(null)} aria-label="Dismiss error">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {uploading && (
+        <div className="mb-2 flex items-center gap-2 rounded-[12px] bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent)]">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Uploading securely…
+        </div>
+      )}
+
+      {/* Composer */}
+      <div className="sticky bottom-[68px] rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-3">
+        {recording ? (
+          <div className="flex items-center justify-between gap-2 py-1">
+            <button
+              type="button"
+              onClick={() => stopVoiceRecord(true)}
+              className="rounded-[12px] px-3.5 py-2 text-[13px] font-semibold"
+              style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+            >
+              Cancel
+            </button>
+            <div className="flex items-center gap-2 font-semibold tabular-nums text-[14px] text-[var(--text)]">
+              <span className="h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse" />
+              Recording {Math.floor(recordSec / 60)}:
+              {String(recordSec % 60).padStart(2, '0')}
+            </div>
+            <button
+              type="button"
+              onClick={() => stopVoiceRecord(false)}
+              className="btn-primary flex min-h-[40px] items-center gap-1.5 px-3.5 text-[13px]"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+              Send
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleSend} className="space-y-2">
+            {/* Replying-to preview strip */}
+            {replyingTo && (
+              <div className="flex items-center justify-between gap-2 rounded-[12px] border-l-2 border-[var(--gold)] bg-[var(--bg)] px-3 py-2 text-[12px]">
+                <div className="min-w-0">
+                  <div className="font-semibold text-[var(--gold)]">
+                    Replying to {replyingTo.sender_name}
+                  </div>
+                  <div className="truncate text-[var(--text-muted)]">
+                    {previewSnippet(replyingTo)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReplyingTo(null)}
+                  aria-label="Cancel reply"
+                  className="shrink-0 p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => void handleFilePick(e, 'photo')}
+            />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              hidden
+              onChange={(e) => void handleFilePick(e, 'video')}
+            />
+
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  disabled={uploading}
+                  title="Send photo (max 5 MB, auto-compressed)"
+                  aria-label="Send photo"
+                  className="flex h-9 w-9 items-center justify-center rounded-[12px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
+                  <ImageIcon className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => videoInputRef.current?.click()}
+                  disabled={uploading}
+                  title="Send video (max 15 MB)"
+                  aria-label="Send video"
+                  className="flex h-9 w-9 items-center justify-center rounded-[12px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
+                  <Video className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void startVoiceRecord()}
+                  disabled={uploading}
+                  title="Record voice note (max 5 MB)"
+                  aria-label="Record voice note"
+                  className="flex h-9 w-9 items-center justify-center rounded-[12px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
+                  <Mic className="h-4 w-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsQuestionMode((v) => !v)}
+                className="flex h-9 items-center gap-1.5 rounded-[12px] border px-3 text-[12px] font-semibold transition"
+                style={
+                  isQuestionMode
+                    ? {
+                        borderColor: 'var(--gold)',
+                        backgroundColor: 'var(--gold-soft)',
+                        color: 'var(--text)',
+                      }
+                    : {
+                        borderColor: 'var(--border)',
+                        color: 'var(--text-muted)',
+                      }
+                }
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+                Ask a Question
+              </button>
+            </div>
+
+            {isQuestionMode && (
+              <p className="px-0.5 text-[11px] text-[var(--gold)]">
+                Highlighted &amp; sent directly to the other person under Questions.
+              </p>
+            )}
+
+            <div className="flex gap-2">
+              <input
+                ref={inputRef}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={
+                  replyingTo
+                    ? `Reply to ${replyingTo.sender_name}…`
+                    : isQuestionMode
+                    ? 'Ask your Deen question here…'
+                    : 'Write a message…'
+                }
+                className="field flex-1 py-2.5 text-[14px]"
+              />
+              <button
+                type="submit"
+                aria-label="Send message"
+                disabled={!text.trim() || uploading}
+                className="btn-primary flex min-h-[44px] w-12 shrink-0 items-center justify-center"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};

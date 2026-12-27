@@ -36,6 +36,8 @@ export interface DayEntry {
   r?: number;
   /** Reflection: intention for tomorrow */
   intention?: string;
+  /** Reflection: something I learned today */
+  learned?: string;
 }
 
 export type EntriesMap = Record<string, DayEntry>;
@@ -78,9 +80,83 @@ export const CURRENCY_OPTIONS: CurrencyOption[] = [
   { code: 'BDT', symbol: '৳', label: 'Bangladeshi Taka (৳)' },
 ];
 
-export type TabId = 'today' | 'progress' | 'reflect' | 'sadqah' | 'deen' | 'settings';
+export type TabId =
+  | 'today'
+  | 'progress'
+  | 'quran'
+  | 'chat'
+  | 'more'
+  | 'reflect'
+  | 'sadqah'
+  | 'quotes'
+  | 'tasbih'
+  | 'settings';
 
 export type DeenSubTab = 'quran' | 'quotes' | 'discuss';
+
+export interface PrayerSchedule {
+  fajr: string;
+  dhuhr: string;
+  asr: string;
+  maghrib: string;
+  isha: string;
+  city?: string | null;
+  country?: string | null;
+}
+
+export type PlanCategory = 'prayer' | 'quran' | 'work' | 'personal';
+
+export interface DailyPlan {
+  id: string;
+  user_id?: string;
+  day: string;
+  title: string;
+  category: PlanCategory;
+  alarm_time?: string | null;
+  alarm_enabled: boolean;
+  completed: boolean;
+  created_at?: string;
+}
+
+export interface QuranProgress {
+  last_surah: number;
+  last_ayah: number;
+  reciter: string;
+}
+
+export interface SharedQuote {
+  id: string;
+  author_id?: string;
+  author_name: string;
+  kind: 'quote' | 'verse';
+  arabic?: string | null;
+  text: string;
+  source: string;
+  theme: string;
+  created_at: string;
+}
+
+export type ChatKind = 'text' | 'photo' | 'video' | 'voice' | 'question';
+
+export interface ChatMessage {
+  id: string;
+  sender_id?: string;
+  sender_name: string;
+  kind: ChatKind;
+  body: string;
+  media_path?: string | null;
+  media_mime?: string | null;
+  media_size?: number | null;
+  duration_sec?: number | null;
+  reply_to_id?: string | null;
+  created_at: string;
+}
+
+export const MEDIA_LIMITS = {
+  photoBytes: 5 * 1024 * 1024, // 5 MB (auto-compressed client-side to ~400 KB)
+  videoBytes: 15 * 1024 * 1024, // 15 MB (Supabase free tier safe)
+  voiceBytes: 5 * 1024 * 1024, // 5 MB (~8-10 min compressed audio)
+} as const;
 
 export interface QuranLog {
   id: string;
