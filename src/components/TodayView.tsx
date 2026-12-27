@@ -831,6 +831,85 @@ export const TodayView: React.FC<TodayViewProps> = ({
         </div>
       </section>
 
+      {/* Our Favorite Duas — Faizan & Mehnaz */}
+      <section
+        className="card overflow-hidden p-4"
+        style={{
+          background:
+            'linear-gradient(155deg, var(--surface) 0%, var(--gold-soft) 55%, var(--accent-soft) 100%)',
+          borderColor: 'var(--border)',
+        }}
+        aria-label="Our Favorite Duas"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--gold)]">
+              Always in our hearts
+            </div>
+            <h2 className="font-display text-[20px] leading-tight text-[var(--text)]">
+              Our Favorite Duas
+            </h2>
+          </div>
+          <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/80 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-muted)]">
+            Faizan &amp; Mehnaz
+          </span>
+        </div>
+
+        <div className="space-y-2.5">
+          {/* Faizan's favorite dua (Surah Ali Imran 3:173) */}
+          <div className="rounded-[16px] border border-[var(--gold)]/35 bg-[var(--surface)]/90 p-3.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span
+                className="rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider"
+                style={{ backgroundColor: 'var(--gold-soft)', color: 'var(--gold)' }}
+              >
+                Faizan
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)]">Ali Imran · 3:173</span>
+            </div>
+            <p
+              dir="rtl"
+              className="text-right text-[21px] leading-loose text-[var(--text)]"
+              style={{ fontFamily: 'Amiri, Georgia, serif' }}
+            >
+              حَسْبُنَا اللَّهُ وَنِعْمَ الْوَكِيلُ
+            </p>
+            <p className="mt-1 text-[13px] font-semibold italic text-[var(--accent)]">
+              Hasbunallahu wa ni&apos;mal wakeel
+            </p>
+            <p className="mt-0.5 text-[12px] leading-snug text-[var(--text-muted)]">
+              “Sufficient for us is Allah, and He is the best Disposer of affairs.”
+            </p>
+          </div>
+
+          {/* Mehnaz's favorite dua (Surah Al-Qamar 54:10) */}
+          <div className="rounded-[16px] border border-[var(--accent)]/35 bg-[var(--surface)]/90 p-3.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span
+                className="rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                Mehnaz
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)]">Al-Qamar · 54:10</span>
+            </div>
+            <p
+              dir="rtl"
+              className="text-right text-[21px] leading-loose text-[var(--text)]"
+              style={{ fontFamily: 'Amiri, Georgia, serif' }}
+            >
+              رَبِّ إِنِّي مَغْلُوبٌ فَانْتَصِرْ
+            </p>
+            <p className="mt-1 text-[13px] font-semibold italic text-[var(--accent)]">
+              Rabbi inni maghlubun fantasir
+            </p>
+            <p className="mt-0.5 text-[12px] leading-snug text-[var(--text-muted)]">
+              “My Lord, indeed I am overpowered, so help me.”
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* Excused / Period Day Pointer */}
       <button
         type="button"
