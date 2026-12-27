@@ -4,7 +4,7 @@ A calm, offline-ready Islamic daily Salah, Tahajjud, Sadqah, Quran & community P
 
 > Consistency over perfection. Every Salah is a step closer to Allah.
 
-- **Live App:** [namaz-track-ruddy.vercel.app](https://namaz-track-ruddy.vercel.app)
+- **Live App:** [namaz-quran-sadqa.vercel.app](https://namaz-quran-sadqa.vercel.app)
 - **Original Prototype:** Preserved untouched in [`journey-to-allah/`](./journey-to-allah) for reference.
 
 ---
