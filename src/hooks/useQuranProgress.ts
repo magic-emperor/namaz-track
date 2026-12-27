@@ -85,7 +85,8 @@ export function useQuranProgress(user: User | null, demoMode: boolean) {
         if (!demoMode && user && supabase) {
           void supabase
             .from('quran_progress')
-            .upsert({ user_id: user.id, ...next }, { onConflict: 'user_id' });
+            .upsert({ user_id: user.id, ...next }, { onConflict: 'user_id' })
+            .then(() => {});
         }
         return next;
       });

@@ -134,7 +134,16 @@ export interface DuaItem {
   created_at: string;
 }
 
-export type ActivityKind = 'prayer' | 'all_prayers' | 'tahajjud' | 'plan' | 'dua';
+export type ActivityKind =
+  | 'prayer'
+  | 'all_prayers'
+  | 'tahajjud'
+  | 'plan'
+  | 'plan_new'
+  | 'dua'
+  | 'quran'
+  | 'schedule'
+  | 'reaction';
 
 export interface ActivityNotification {
   id: string;

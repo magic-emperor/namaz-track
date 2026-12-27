@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { User } from '@supabase/supabase-js';
+import type { RealtimeChannel, User } from '@supabase/supabase-js';
 import type { ChatKind, ChatMessage, NotificationPrefs, SharedQuote } from '../types';
 import { supabase } from '../lib/supabase';
 import {
@@ -37,6 +37,12 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
   const [unreadQuotes, setUnreadQuotes] = useState<number>(0);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [uploading, setUploading] = useState<boolean>(false);
+  const [partnerStatus, setPartnerStatus] = useState<{
+    online: boolean;
+    name: string;
+    typing: boolean;
+  }>({ online: false, name: '', typing: false });
+  const presenceChannelRef = useRef<RealtimeChannel | null>(null);
   const toastHideTimerRef = useRef<number | null>(null);
   const toastRemoveTimerRef = useRef<number | null>(null);
 
@@ -163,23 +169,114 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     if (isChatOpen) setUnreadChat(0);
   }, [isChatOpen]);
 
-  // Mark incoming partner messages as "seen" whenever Chat is open
-  useEffect(() => {
+  // Mark incoming partner messages as "seen" whenever Chat is open (and window is visible/focused)
+  const markUnseenAsRead = useCallback(async () => {
     if (!isChatOpen || demoMode || !user || !supabase) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
     const unseen = messages.filter(
       (m) => m.sender_id && m.sender_id !== user.id && !(m.seen_by ?? []).includes(user.id)
     );
     if (unseen.length === 0) return;
 
     const client = supabase;
-    unseen.forEach((m) => {
-      const nextSeen = Array.from(new Set([...(m.seen_by ?? []), user.id]));
-      setMessages((prev) =>
-        prev.map((x) => (x.id === m.id ? { ...x, seen_by: nextSeen } : x))
-      );
-      void client.from('chat_messages').update({ seen_by: nextSeen }).eq('id', m.id);
-    });
+    const ids = new Set(unseen.map((m) => m.id));
+    setMessages((prev) =>
+      prev.map((x) =>
+        ids.has(x.id)
+          ? { ...x, seen_by: Array.from(new Set([...(x.seen_by ?? []), user.id])) }
+          : x
+      )
+    );
+
+    // IMPORTANT: `await` (or `.then()`) so Supabase's lazy PostgrestBuilder actually executes!
+    await Promise.all(
+      unseen.map(async (m) => {
+        const nextSeen = Array.from(new Set([...(m.seen_by ?? []), user.id]));
+        const { error } = await client
+          .from('chat_messages')
+          .update({ seen_by: nextSeen })
+          .eq('id', m.id);
+        if (error) {
+          // Revert optimistic flag if update failed so it retries next tick
+          setMessages((prev) =>
+            prev.map((x) =>
+              x.id === m.id
+                ? { ...x, seen_by: (x.seen_by ?? []).filter((id) => id !== user.id) }
+                : x
+            )
+          );
+        }
+      })
+    );
   }, [demoMode, isChatOpen, messages, user]);
+
+  useEffect(() => {
+    void markUnseenAsRead();
+  }, [markUnseenAsRead]);
+
+  useEffect(() => {
+    if (!isChatOpen) return;
+    const onFocusOrVis = () => void markUnseenAsRead();
+    window.addEventListener('focus', onFocusOrVis);
+    document.addEventListener('visibilitychange', onFocusOrVis);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVis);
+      document.removeEventListener('visibilitychange', onFocusOrVis);
+    };
+  }, [isChatOpen, markUnseenAsRead]);
+
+  // Live Supabase Realtime Presence ("online" & "typing…") — zero extra tables needed
+  useEffect(() => {
+    if (demoMode || !user || !supabase) return;
+    const client = supabase;
+
+    const channel = client.channel('journey-presence', {
+      config: { presence: { key: user.id } },
+    });
+    presenceChannelRef.current = channel;
+
+    const syncPresence = () => {
+      const state = channel.presenceState<{ name?: string; typing?: boolean }>();
+      let foundOnline = false;
+      let foundName = '';
+      let foundTyping = false;
+
+      for (const [key, metas] of Object.entries(state)) {
+        if (key === user.id || !Array.isArray(metas) || metas.length === 0) continue;
+        foundOnline = true;
+        const latest = metas[metas.length - 1];
+        if (latest?.name) foundName = latest.name;
+        if (latest?.typing) foundTyping = true;
+      }
+
+      setPartnerStatus({ online: foundOnline, name: foundName, typing: foundTyping });
+    };
+
+    channel
+      .on('presence', { event: 'sync' }, syncPresence)
+      .on('presence', { event: 'join' }, syncPresence)
+      .on('presence', { event: 'leave' }, syncPresence)
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          void channel.track({ name: senderName, typing: false, at: Date.now() });
+        }
+      });
+
+    return () => {
+      presenceChannelRef.current = null;
+      void client.removeChannel(channel);
+    };
+  }, [demoMode, senderName, user]);
+
+  const setTyping = useCallback(
+    (isTyping: boolean) => {
+      const ch = presenceChannelRef.current;
+      if (!ch || demoMode || !user) return;
+      void ch.track({ name: senderName, typing: isTyping, at: Date.now() });
+    },
+    [demoMode, senderName, user]
+  );
 
   // Supabase Realtime subscriptions for live chat & shared quotes
   useEffect(() => {
@@ -522,6 +619,8 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     dismissToast,
     uploading,
     totalStorageBytes,
+    partnerStatus,
+    setTyping,
     reload: loadAll,
     sendTextMessage,
     sendMediaMessage,

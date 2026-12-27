@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Bell, Loader2, Pause, Play, SkipForward, X } from 'lucide-react';
-import { PRAYERS, type DailyPlan, type DayEntry, type TabId } from './types';
+import { PRAYERS, type ChatMessage, type DailyPlan, type DayEntry, type PlanCategory, type PrayerSchedule, type TabId } from './types';
 import { useAuth } from './hooks/useAuth';
 import { useTheme } from './hooks/useTheme';
 import { useTracker } from './hooks/useTracker';
@@ -179,10 +179,63 @@ export const App: React.FC = () => {
     const willComplete = !plan.completed;
     await planner.togglePlanCompleted(plan);
     if (willComplete) {
+      void duas.emitActivity('plan', `${senderName} completed a plan`, plan.title);
+    }
+  };
+
+  const handleAddPlanWithAlert = async (input: {
+    day: string;
+    title: string;
+    category: PlanCategory;
+    alarm_time?: string;
+    alarm_enabled: boolean;
+  }) => {
+    const err = await planner.addPlan(input);
+    if (!err) {
+      void duas.emitActivity('plan_new', `${senderName} added a new plan`, input.title);
+    }
+    return err;
+  };
+
+  const handleSaveScheduleWithAlert = async (next: PrayerSchedule) => {
+    const err = await planner.saveSchedule(next);
+    if (!err) {
       void duas.emitActivity(
-        'plan',
-        `${senderName} completed a plan`,
-        plan.title
+        'schedule',
+        `${senderName} updated prayer times`,
+        next.city ? `Location: ${next.city}` : 'Daily Salah schedule updated.'
+      );
+    }
+    return err;
+  };
+
+  const handleAddQuranLogWithAlert = async (input: {
+    day: string;
+    surah: string;
+    ayah_range?: string;
+    pages?: number;
+    minutes?: number;
+    note?: string;
+  }) => {
+    const err = await deen.addQuranLog(input);
+    if (!err) {
+      void duas.emitActivity(
+        'quran',
+        `${senderName} read Quran`,
+        `${input.surah}${input.ayah_range ? ` · Ayah ${input.ayah_range}` : ''}`
+      );
+    }
+    return err;
+  };
+
+  const handleToggleReactionWithAlert = async (msg: ChatMessage, emoji: string) => {
+    const already = (msg.reactions?.[emoji] ?? []).includes(auth.user?.id ?? senderName);
+    await chat.toggleReaction(msg, emoji);
+    if (!already && msg.sender_id && msg.sender_id !== auth.user?.id) {
+      void duas.emitActivity(
+        'reaction',
+        `${senderName} reacted ${emoji}`,
+        msg.body ? `To: ${msg.body.slice(0, 60)}` : 'To your message'
       );
     }
   };
@@ -349,13 +402,18 @@ export const App: React.FC = () => {
               onClick={() => {
                 const title = chat.toast?.title ?? '';
                 chat.dismissToast();
-                if (title.includes('Bookmark') || title.toLowerCase().includes('quote')) {
+                const lowerTitle = title.toLowerCase();
+                if (lowerTitle.includes('bookmark') || lowerTitle.includes('quote')) {
                   navigate('quotes');
-                } else if (title.toLowerCase().includes('dua')) {
+                } else if (lowerTitle.includes('dua')) {
                   navigate('duas');
+                } else if (lowerTitle.includes('read quran')) {
+                  navigate('quran');
                 } else if (
-                  title.toLowerCase().includes('completed') ||
-                  title.toLowerCase().includes('tahajjud')
+                  lowerTitle.includes('completed') ||
+                  lowerTitle.includes('tahajjud') ||
+                  lowerTitle.includes('prayer times') ||
+                  lowerTitle.includes('new plan')
                 ) {
                   navigate('today');
                 } else {
@@ -429,9 +487,9 @@ export const App: React.FC = () => {
               plans={planner.plans}
               onSelectDay={tracker.goToDay}
               onUpdateEntry={handleUpdateEntryWithAlert}
-              onSaveSchedule={planner.saveSchedule}
+              onSaveSchedule={handleSaveScheduleWithAlert}
               onTogglePrayerAlarms={planner.togglePrayerAlarms}
-              onAddPlan={planner.addPlan}
+              onAddPlan={handleAddPlanWithAlert}
               onTogglePlanDone={handleTogglePlanDoneWithAlert}
               onTogglePlanAlarm={planner.togglePlanAlarm}
               onDeletePlan={planner.deletePlan}
@@ -460,7 +518,7 @@ export const App: React.FC = () => {
               savedQuotes={deen.savedQuotes}
               audio={quranAudio}
               onUpdateProgress={(p) => void quran.updateProgress(p)}
-              onAddQuranLog={deen.addQuranLog}
+              onAddQuranLog={handleAddQuranLogWithAlert}
               onDeleteQuranLog={deen.deleteQuranLog}
               onToggleSaveItem={handleSaveBookmark}
             />
@@ -473,9 +531,11 @@ export const App: React.FC = () => {
               messages={chat.messages}
               mediaUrls={chat.mediaUrls}
               uploading={chat.uploading}
+              partnerStatus={chat.partnerStatus}
+              onTypingChange={chat.setTyping}
               onSendText={chat.sendTextMessage}
               onSendMedia={chat.sendMediaMessage}
-              onToggleReaction={chat.toggleReaction}
+              onToggleReaction={handleToggleReactionWithAlert}
               onDeleteMessage={chat.deleteMessage}
             />
           )}
