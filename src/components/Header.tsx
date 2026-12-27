@@ -1,5 +1,5 @@
 import React from 'react';
-import { Moon, Settings, Sun } from 'lucide-react';
+import { Home, Moon, Settings, Sun } from 'lucide-react';
 import type { SyncState } from '../types';
 
 interface HeaderProps {
@@ -8,7 +8,9 @@ interface HeaderProps {
   demoMode: boolean;
   displayName?: string | null;
   isDark: boolean;
+  isHome: boolean;
   isSettingsOpen: boolean;
+  onGoHome: () => void;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onRetrySync: () => void;
@@ -20,7 +22,9 @@ export const Header: React.FC<HeaderProps> = ({
   demoMode,
   displayName,
   isDark,
+  isHome,
   isSettingsOpen,
+  onGoHome,
   onToggleTheme,
   onOpenSettings,
   onRetrySync,
@@ -52,10 +56,16 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="flex items-center justify-between px-5 pt-4 pb-1">
-      <div className="flex items-center gap-2.5">
-        <span className="font-display text-[17px] tracking-wide text-[var(--text)]">
-          Journey
-        </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onGoHome}
+          aria-label="Go to Home (Today)"
+          className="inline-flex items-center gap-1.5 rounded-[10px] py-1 pr-1.5 font-display text-[17px] tracking-wide text-[var(--text)] transition hover:opacity-80"
+        >
+          {!isHome && <Home className="h-4 w-4 text-[var(--accent)]" />}
+          <span>Journey</span>
+        </button>
         {displayName && !demoMode && (
           <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
             {displayName}

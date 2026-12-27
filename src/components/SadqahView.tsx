@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { ArrowLeft, Trash2 } from 'lucide-react';
 import {
   type Payment,
   type SadqahSummary,
@@ -9,6 +9,7 @@ import {
 import { formatMoney } from '../lib/calculations';
 import { formatDate } from '../lib/dates';
 import { DatePickerField } from './DatePickerField';
+import { ConfirmModal } from './ConfirmModal';
 
 interface SadqahViewProps {
   today: string;
@@ -19,6 +20,7 @@ interface SadqahViewProps {
   payments: Payment[];
   settings: UserSettings;
   themePreference: ThemePreference;
+  onBack: () => void;
   onChangeTheme: (next: ThemePreference) => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => Promise<string | null>;
   onAddPayment: (amount: number, paidOn: string, note?: string) => Promise<string | null>;
@@ -37,6 +39,7 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
   payments,
   settings,
   themePreference,
+  onBack,
   onChangeTheme,
   onUpdateSettings,
   onAddPayment,
@@ -55,19 +58,35 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => void;
+  } | null>(null);
 
   const sym = settings.currency_symbol;
   const effectiveDue = settings.sadqah_enabled ? sadqah.due : 0;
 
-  const handleQuickPayDue = async () => {
+  const handleQuickPayDue = () => {
     if (!effectiveDue) return;
-    if (!window.confirm(`Have you given ${formatMoney(effectiveDue, sym)} as Sadqah?`)) return;
-    setError(null);
-    setSubmitting(true);
-    const err = await onAddPayment(effectiveDue, today, 'Cleared pending balance');
-    setSubmitting(false);
-    if (err) setError(err);
-    else setMessage(`Recorded ${formatMoney(effectiveDue, sym)}. May Allah accept it.`);
+    setConfirmState({
+      title: `Mark ${formatMoney(effectiveDue, sym)} as paid?`,
+      description: 'Confirm only after you have given this Sadqah.',
+      confirmLabel: 'Yes, paid',
+      danger: false,
+      onConfirm: () => {
+        setConfirmState(null);
+        setError(null);
+        setSubmitting(true);
+        void onAddPayment(effectiveDue, today, 'Cleared pending balance').then((err) => {
+          setSubmitting(false);
+          if (err) setError(err);
+          else setMessage(`Recorded ${formatMoney(effectiveDue, sym)}. May Allah accept it.`);
+        });
+      },
+    });
   };
 
   const handleCustomSubmit = async (e: React.FormEvent) => {
@@ -103,6 +122,25 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
 
   return (
     <div className="flex flex-col gap-3 px-5 pt-2 pb-6">
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title ?? ''}
+        description={confirmState?.description}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={confirmState?.danger}
+        onConfirm={() => confirmState?.onConfirm()}
+        onCancel={() => setConfirmState(null)}
+      />
+
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex w-fit items-center gap-1.5 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text)]"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        More
+      </button>
+
       {/* Header matching PDF Pages 4 & 10 */}
       <div>
         <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Sadqah</h1>
@@ -223,9 +261,21 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
                   <button
                     type="button"
                     aria-label="Delete payment"
-                    onClick={() => {
-                      if (window.confirm('Remove this payment?')) void onDeletePayment(p.id);
-                    }}
+                    onClick={() =>
+                      setConfirmState({
+                        title: 'Remove this payment?',
+                        description: `${formatMoney(p.amount, sym)} from ${formatDate(p.paid_on, {
+                          day: 'numeric',
+                          month: 'long',
+                        })} will be removed.`,
+                        confirmLabel: 'Remove',
+                        danger: true,
+                        onConfirm: () => {
+                          setConfirmState(null);
+                          void onDeletePayment(p.id);
+                        },
+                      })
+                    }
                     className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -358,9 +408,18 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
             {demoMode && (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('Reset preview sample data?')) onResetDemo();
-                }}
+                onClick={() =>
+                  setConfirmState({
+                    title: 'Reset sample data?',
+                    description: 'Preview data will return to defaults.',
+                    confirmLabel: 'Reset',
+                    danger: true,
+                    onConfirm: () => {
+                      setConfirmState(null);
+                      onResetDemo();
+                    },
+                  })
+                }
                 className="btn-outline w-full text-[14px]"
               >
                 Reset sample data

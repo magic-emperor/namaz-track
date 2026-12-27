@@ -36,6 +36,8 @@ export interface DayEntry {
   r?: number;
   /** Reflection: intention for tomorrow */
   intention?: string;
+  /** Reflection: something I learned today */
+  learned?: string;
 }
 
 export type EntriesMap = Record<string, DayEntry>;

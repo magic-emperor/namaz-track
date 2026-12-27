@@ -5,6 +5,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Mic,
+  Reply,
   Send,
   Square,
   Trash2,
@@ -14,6 +15,7 @@ import {
 import type { ChatKind, ChatMessage } from '../types';
 import { formatBytes } from '../lib/media';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
+import { ConfirmModal } from './ConfirmModal';
 
 interface ChatViewProps {
   currentUserId?: string;
@@ -21,7 +23,11 @@ interface ChatViewProps {
   messages: ChatMessage[];
   mediaUrls: Record<string, string>;
   uploading: boolean;
-  onSendText: (body: string, kind?: Extract<ChatKind, 'text' | 'question'>) => Promise<string | null>;
+  onSendText: (
+    body: string,
+    kind?: Extract<ChatKind, 'text' | 'question'>,
+    replyToId?: string | null
+  ) => Promise<string | null>;
   onSendMedia: (
     file: File | Blob,
     kind: 'photo' | 'video' | 'voice',
@@ -43,6 +49,14 @@ function formatMsgTime(iso: string): string {
   }
 }
 
+function previewSnippet(msg: ChatMessage): string {
+  if (msg.body) return msg.body;
+  if (msg.kind === 'photo') return 'Photo';
+  if (msg.kind === 'video') return 'Video';
+  if (msg.kind === 'voice') return `Voice note${msg.duration_sec ? ` (${msg.duration_sec}s)` : ''}`;
+  return 'Message';
+}
+
 export const ChatView: React.FC<ChatViewProps> = ({
   currentUserId,
   currentSenderName,
@@ -56,8 +70,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [filter, setFilter] = useState<'all' | 'questions' | 'media'>('all');
   const [text, setText] = useState('');
   const [isQuestionMode, setIsQuestionMode] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  // Swipe-left to reply state
+  const [swipingId, setSwipingId] = useState<string | null>(null);
+  const [swipeOffset, setSwipeOffset] = useState<number>(0);
+  const touchStartXRef = useRef<number>(0);
+  const touchStartYRef = useRef<number>(0);
 
   // Voice recording state
   const [recording, setRecording] = useState(false);
@@ -69,7 +91,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const messageById = useMemo(() => {
+    const map = new Map<string, ChatMessage>();
+    for (const m of messages) map.set(m.id, m);
+    return map;
+  }, [messages]);
 
   const visibleMessages = useMemo(() => {
     if (filter === 'questions') return messages.filter((m) => m.kind === 'question');
@@ -93,13 +122,46 @@ export const ChatView: React.FC<ChatViewProps> = ({
     };
   }, []);
 
+  const triggerReply = (msg: ChatMessage) => {
+    setReplyingTo(msg);
+    window.setTimeout(() => inputRef.current?.focus(), 60);
+  };
+
+  const handleTouchStart = (msgId: string, e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0].clientX;
+    touchStartYRef.current = e.touches[0].clientY;
+    setSwipingId(msgId);
+    setSwipeOffset(0);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!swipingId) return;
+    const dx = e.touches[0].clientX - touchStartXRef.current;
+    const dy = Math.abs(e.touches[0].clientY - touchStartYRef.current);
+    if (dy > 36) return;
+    if (dx < 0) {
+      setSwipeOffset(Math.max(-68, dx));
+    }
+  };
+
+  const handleTouchEnd = (msg: ChatMessage) => {
+    if (swipeOffset <= -48) {
+      if ('vibrate' in navigator) navigator.vibrate(15);
+      triggerReply(msg);
+    }
+    setSwipingId(null);
+    setSwipeOffset(0);
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
     setError(null);
     const body = text;
+    const replyId = replyingTo?.id ?? null;
     setText('');
-    const err = await onSendText(body, isQuestionMode ? 'question' : 'text');
+    setReplyingTo(null);
+    const err = await onSendText(body, isQuestionMode ? 'question' : 'text', replyId);
     if (err) setError(err);
     else setIsQuestionMode(false);
   };
@@ -172,13 +234,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const filterHint =
     filter === 'questions'
-      ? 'Showing only Deen questions asked between you both.'
+      ? 'Deen questions between you both. Swipe left or tap reply to answer.'
       : filter === 'media'
-      ? 'Showing only photos, videos, and voice notes.'
-      : 'Everything you both share goes directly to each other.';
+      ? 'Photos, videos, and voice notes shared between you both.'
+      : 'Swipe left on any message (or tap reply) to answer it directly.';
 
   return (
     <div className="flex flex-col px-5 pt-2 pb-4 min-h-[calc(100dvh-146px)]">
+      {/* Custom themed Delete Confirmation Popup */}
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete this message?"
+        description={
+          deleteTarget?.media_path
+            ? 'This message and its media file will be permanently deleted.'
+            : 'This will remove the message for both of you.'
+        }
+        confirmLabel="Delete"
+        danger
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target) void onDeleteMessage(target);
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
       {/* Fullscreen Photo Lightbox */}
       {lightboxUrl && (
         <div
@@ -223,7 +304,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </span>
       </div>
 
-      {/* Filter Pills + Clear Explanation */}
+      {/* Filter Pills */}
       <div className="mb-1.5 flex gap-1.5">
         {(
           [
@@ -261,7 +342,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       <p className="mb-3 text-[12px] text-[var(--text-muted)]">{filterHint}</p>
 
       {/* Messages List */}
-      <div className="flex-1 space-y-3 overflow-y-auto pb-4">
+      <div className="flex-1 space-y-3 overflow-x-hidden overflow-y-auto pb-4">
         {visibleMessages.length === 0 ? (
           <div className="card p-6 text-center text-[14px] text-[var(--text-muted)]">
             {filter === 'questions'
@@ -276,16 +357,33 @@ export const ChatView: React.FC<ChatViewProps> = ({
               (currentUserId && msg.sender_id === currentUserId) ||
               (!msg.sender_id && msg.sender_name === currentSenderName);
             const url = msg.media_path ? mediaUrls[msg.media_path] : undefined;
+            const repliedMsg = msg.reply_to_id ? messageById.get(msg.reply_to_id) : undefined;
+            const offset = swipingId === msg.id ? swipeOffset : 0;
 
             return (
               <div
                 key={msg.id}
-                className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                id={`msg-${msg.id}`}
+                onTouchStart={(e) => handleTouchStart(msg.id, e)}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={() => handleTouchEnd(msg)}
+                className={`relative flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
               >
+                {/* Swipe reply indicator */}
+                {swipingId === msg.id && offset < -12 && (
+                  <div
+                    className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-opacity"
+                    style={{ opacity: Math.min(1, Math.abs(offset) / 48) }}
+                  >
+                    <Reply className="h-4 w-4" />
+                  </div>
+                )}
+
                 <div
-                  className="max-w-[88%] rounded-[20px] px-3 py-2.5 text-[14px] leading-relaxed"
-                  style={
-                    msg.kind === 'question'
+                  className="max-w-[88%] rounded-[20px] px-3 py-2.5 text-[14px] leading-relaxed transition-transform duration-150"
+                  style={{
+                    transform: offset ? `translateX(${offset}px)` : undefined,
+                    ...(msg.kind === 'question'
                       ? isMine
                         ? {
                             backgroundColor: 'var(--night)',
@@ -306,8 +404,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           backgroundColor: 'var(--surface)',
                           border: '1px solid var(--border)',
                           color: 'var(--text)',
-                        }
-                  }
+                        }),
+                  }}
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-3 px-0.5">
                     <div className="flex items-center gap-1.5">
@@ -323,25 +421,53 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         </span>
                       )}
                     </div>
-                    {isMine && (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        aria-label="Delete message"
-                        onClick={() => {
-                          if (window.confirm('Delete this message?')) void onDeleteMessage(msg);
-                        }}
+                        aria-label="Reply to message"
+                        onClick={() => triggerReply(msg)}
                         className="opacity-65 transition hover:opacity-100"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Reply className="h-3.5 w-3.5" />
                       </button>
-                    )}
+                      {isMine && (
+                        <button
+                          type="button"
+                          aria-label="Delete message"
+                          onClick={() => setDeleteTarget(msg)}
+                          className="opacity-65 transition hover:opacity-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Quoted Reply inside Bubble */}
+                  {repliedMsg && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        document
+                          .getElementById(`msg-${repliedMsg.id}`)
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                      }
+                      className="mb-2 block w-full rounded-[10px] border-l-2 px-2.5 py-1.5 text-left text-[12px]"
+                      style={{
+                        borderColor: 'var(--gold)',
+                        backgroundColor: isMine ? 'rgba(15, 22, 18, 0.16)' : 'var(--bg)',
+                      }}
+                    >
+                      <div className="font-semibold opacity-90">{repliedMsg.sender_name}</div>
+                      <div className="truncate opacity-80">{previewSnippet(repliedMsg)}</div>
+                    </button>
+                  )}
 
                   {/* Photo Card */}
                   {msg.kind === 'photo' && (
                     <div className="mb-1.5 overflow-hidden rounded-[14px] bg-black/15">
                       {url ? (
-                        <div className="relative">
+                        <div>
                           <button
                             type="button"
                             onClick={() => setLightboxUrl(url)}
@@ -491,6 +617,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         ) : (
           <form onSubmit={handleSend} className="space-y-2">
+            {/* Replying-to preview strip */}
+            {replyingTo && (
+              <div className="flex items-center justify-between gap-2 rounded-[12px] border-l-2 border-[var(--gold)] bg-[var(--bg)] px-3 py-2 text-[12px]">
+                <div className="min-w-0">
+                  <div className="font-semibold text-[var(--gold)]">
+                    Replying to {replyingTo.sender_name}
+                  </div>
+                  <div className="truncate text-[var(--text-muted)]">
+                    {previewSnippet(replyingTo)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReplyingTo(null)}
+                  aria-label="Cancel reply"
+                  className="shrink-0 p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
             <input
               ref={photoInputRef}
               type="file"
@@ -563,19 +711,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
 
             {isQuestionMode && (
-              <p className="text-[11px] text-[var(--gold)] px-0.5">
+              <p className="px-0.5 text-[11px] text-[var(--gold)]">
                 Highlighted &amp; sent directly to the other person under Questions.
               </p>
             )}
 
             <div className="flex gap-2">
               <input
+                ref={inputRef}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder={
-                  isQuestionMode ? 'Ask your Deen question here…' : 'Write a message…'
+                  replyingTo
+                    ? `Reply to ${replyingTo.sender_name}…`
+                    : isQuestionMode
+                    ? 'Ask your Deen question here…'
+                    : 'Write a message…'
                 }
-                className="field flex-1 text-[14px] py-2.5"
+                className="field flex-1 py-2.5 text-[14px]"
               />
               <button
                 type="submit"

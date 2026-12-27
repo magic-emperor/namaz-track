@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import type { ThemePreference, UserSettings } from '../types';
 import { DatePickerField } from './DatePickerField';
+import { ConfirmModal } from './ConfirmModal';
 
 interface SettingsViewProps {
   today: string;
@@ -9,6 +11,7 @@ interface SettingsViewProps {
   demoMode: boolean;
   settings: UserSettings;
   themePreference: ThemePreference;
+  onBack: () => void;
   onChangeTheme: (next: ThemePreference) => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => Promise<string | null>;
   onExportJson: () => void;
@@ -23,6 +26,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   demoMode,
   settings,
   themePreference,
+  onBack,
   onChangeTheme,
   onUpdateSettings,
   onExportJson,
@@ -31,6 +35,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const [rateDraft, setRateDraft] = useState<string>(String(settings.sadqah_rate));
   const [status, setStatus] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const showSaved = (msg = 'Saved') => {
     setStatus(msg);
@@ -53,6 +58,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="flex flex-col gap-3 px-5 pt-2 pb-6">
+      <ConfirmModal
+        open={confirmReset}
+        title="Reset sample data?"
+        description="Preview entries will return to the starting defaults."
+        confirmLabel="Reset"
+        onConfirm={() => {
+          setConfirmReset(false);
+          onResetDemo();
+          showSaved('Reset');
+        }}
+        onCancel={() => setConfirmReset(false)}
+      />
+
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex w-fit items-center gap-1.5 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text)]"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        More
+      </button>
+
       <div>
         <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Settings</h1>
         <span className="text-[13px] text-[var(--text-muted)]">
@@ -188,12 +215,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {demoMode && (
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm('Reset preview sample data back to defaults?')) {
-                onResetDemo();
-                showSaved('Reset');
-              }
-            }}
+            onClick={() => setConfirmReset(true)}
             className="btn-outline w-full text-[14px]"
           >
             Reset sample data

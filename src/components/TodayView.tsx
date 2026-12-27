@@ -260,6 +260,54 @@ export const TodayView: React.FC<TodayViewProps> = ({
         </div>
       )}
 
+      {/* Daily Random Quranic Quote / Reminder — AT THE TOP as requested */}
+      <section className="card p-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-[var(--gold)]">
+            Daily reminder · {dailyNote.theme}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Save reminder"
+              onClick={async () => {
+                await onSaveQuote({
+                  ref_key: dailyNote.key,
+                  kind: dailyNote.kind,
+                  arabic: dailyNote.arabic,
+                  text: dailyNote.text,
+                  source: dailyNote.source,
+                });
+                setNoteSaved(true);
+                window.setTimeout(() => setNoteSaved(false), 1800);
+              }}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)]"
+              style={noteSaved ? { color: 'var(--gold)', borderColor: 'var(--gold)' } : undefined}
+            >
+              <Bookmark className="h-3.5 w-3.5" fill={noteSaved ? 'currentColor' : 'none'} />
+            </button>
+            <button
+              type="button"
+              aria-label="Show another quote"
+              onClick={() => {
+                setNoteSaved(false);
+                setDailyNote(getRandomCombinedQuote(dailyNote.key));
+              }}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+        {dailyNote.arabic && (
+          <p dir="rtl" className="mb-1.5 text-right text-[18px] leading-loose text-[var(--text)]">
+            {dailyNote.arabic}
+          </p>
+        )}
+        <p className="text-[14px] leading-relaxed text-[var(--text)]">“{dailyNote.text}”</p>
+        <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">{dailyNote.source}</p>
+      </section>
+
       {/* Signature Day Arc Hero */}
       <DayArc
         entry={entry}
@@ -795,54 +843,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
             ))}
           </ul>
         )}
-      </section>
-
-      {/* Daily Random Quranic Quote / Note Card */}
-      <section className="card p-4">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="text-[12px] font-semibold uppercase tracking-wider text-[var(--gold)]">
-            Daily reminder · {dailyNote.theme}
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Save reminder"
-              onClick={async () => {
-                await onSaveQuote({
-                  ref_key: dailyNote.key,
-                  kind: dailyNote.kind,
-                  arabic: dailyNote.arabic,
-                  text: dailyNote.text,
-                  source: dailyNote.source,
-                });
-                setNoteSaved(true);
-                window.setTimeout(() => setNoteSaved(false), 1800);
-              }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)]"
-              style={noteSaved ? { color: 'var(--gold)', borderColor: 'var(--gold)' } : undefined}
-            >
-              <Bookmark className="h-3.5 w-3.5" fill={noteSaved ? 'currentColor' : 'none'} />
-            </button>
-            <button
-              type="button"
-              aria-label="Show another quote"
-              onClick={() => {
-                setNoteSaved(false);
-                setDailyNote(getRandomCombinedQuote(dailyNote.key));
-              }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)]"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-        {dailyNote.arabic && (
-          <p dir="rtl" className="text-right text-[18px] leading-loose text-[var(--text)] mb-1.5">
-            {dailyNote.arabic}
-          </p>
-        )}
-        <p className="text-[14px] leading-relaxed text-[var(--text)]">“{dailyNote.text}”</p>
-        <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">{dailyNote.source}</p>
       </section>
     </div>
   );

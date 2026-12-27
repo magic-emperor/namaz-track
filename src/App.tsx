@@ -191,7 +191,9 @@ export const App: React.FC = () => {
         demoMode={auth.demoMode}
         displayName={displayName}
         isDark={theme.isDark}
+        isHome={activeTab === 'today'}
         isSettingsOpen={activeTab === 'settings'}
+        onGoHome={() => navigate('today')}
         onToggleTheme={handleToggleTheme}
         onOpenSettings={() => navigate(activeTab === 'settings' ? 'today' : 'settings')}
         onRetrySync={() => void tracker.flushPending()}
@@ -286,6 +288,7 @@ export const App: React.FC = () => {
               entries={tracker.entries}
               syncState={tracker.syncState}
               demoMode={auth.demoMode}
+              onBack={() => navigate('more')}
               onSelectDay={tracker.goToDay}
               onUpdateEntry={tracker.updateDayEntry}
             />
@@ -301,6 +304,7 @@ export const App: React.FC = () => {
               payments={tracker.payments}
               settings={tracker.settings}
               themePreference={theme.preference}
+              onBack={() => navigate('more')}
               onChangeTheme={theme.setPreference}
               onUpdateSettings={tracker.updateSettings}
               onAddPayment={tracker.addPayment}
@@ -333,6 +337,7 @@ export const App: React.FC = () => {
               demoMode={auth.demoMode}
               settings={tracker.settings}
               themePreference={theme.preference}
+              onBack={() => navigate('more')}
               onChangeTheme={theme.setPreference}
               onUpdateSettings={tracker.updateSettings}
               onExportJson={tracker.exportJson}

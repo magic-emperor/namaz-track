@@ -59,7 +59,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
             </span>
             <div>
               <div className="font-display text-[19px] leading-tight text-[var(--text)]">Reflect</div>
-              <div className="text-[12px] text-[var(--text-muted)]">Gratitude, dua &amp; daily intention</div>
+              <div className="text-[12px] text-[var(--text-muted)]">Gratitude, what I learned today, dua &amp; intention</div>
             </div>
           </div>
           <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
