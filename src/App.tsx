@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bell, Loader2, X } from 'lucide-react';
+import { Bell, Loader2, Pause, Play, SkipForward, X } from 'lucide-react';
 import type { TabId } from './types';
 import { useAuth } from './hooks/useAuth';
 import { useTheme } from './hooks/useTheme';
@@ -8,6 +8,8 @@ import { useDeen } from './hooks/useDeen';
 import { usePlanner } from './hooks/usePlanner';
 import { useChat } from './hooks/useChat';
 import { useQuranProgress } from './hooks/useQuranProgress';
+import { useQuranAudio } from './hooks/useQuranAudio';
+import { NOTIF_ACCENT_HEX, useNotificationPrefs } from './hooks/useNotificationPrefs';
 import { calculateSadqah, calculateStreaks, formatMoney } from './lib/calculations';
 import { resolveDisplayName } from './lib/profiles';
 import { Header } from './components/Header';
@@ -22,6 +24,7 @@ import { ReflectView } from './components/ReflectView';
 import { SadqahView } from './components/SadqahView';
 import { QuotesView } from './components/QuotesView';
 import { TasbihView } from './components/TasbihView';
+import { NotificationSettingsView } from './components/NotificationSettingsView';
 import { SettingsView } from './components/SettingsView';
 
 export const App: React.FC = () => {
@@ -30,16 +33,19 @@ export const App: React.FC = () => {
   const displayName = useMemo(() => resolveDisplayName(auth.user?.email), [auth.user?.email]);
   const senderName = displayName || auth.user?.email?.split('@')[0] || 'Member';
 
+  const notif = useNotificationPrefs();
   const tracker = useTracker({ user: auth.user, demoMode: auth.demoMode });
   const deen = useDeen({ user: auth.user, displayName, demoMode: auth.demoMode });
-  const planner = usePlanner({ user: auth.user, demoMode: auth.demoMode });
+  const planner = usePlanner({ user: auth.user, demoMode: auth.demoMode, notifPrefs: notif.prefs });
   const chat = useChat({
     user: auth.user,
     senderName,
     demoMode: auth.demoMode,
     isChatOpen: activeTab === 'chat',
+    notifPrefs: notif.prefs,
   });
   const quran = useQuranProgress(auth.user, auth.demoMode);
+  const quranAudio = useQuranAudio({ onProgressUpdate: (p) => void quran.updateProgress(p) });
   const theme = useTheme(auth.user || auth.demoMode ? tracker.settings.theme : undefined);
 
   const streaks = useMemo(
@@ -79,6 +85,20 @@ export const App: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleSaveBookmark = async (item: {
+    ref_key?: string;
+    kind: 'quote' | 'verse';
+    arabic?: string;
+    text: string;
+    source: string;
+  }) => {
+    const err = await deen.toggleSaveItem(item);
+    if (!err) {
+      chat.showToast('Bookmarks updated', 'View saved items in More → Quran Quotes → Bookmarks', 3);
+    }
+    return err;
+  };
+
   const handleSelectDayAndEdit = (day: string) => {
     tracker.goToDay(day);
     navigate('today');
@@ -86,6 +106,7 @@ export const App: React.FC = () => {
 
   const handleSignOut = async () => {
     await tracker.flushPending();
+    quranAudio.stopAndHide();
     await auth.signOut();
     setActiveTab('today');
   };
@@ -109,21 +130,39 @@ export const App: React.FC = () => {
   }
 
   const effectiveDue = tracker.settings.sadqah_enabled ? sadqah.due : 0;
+  const accentInfo = NOTIF_ACCENT_HEX[notif.prefs.accent];
+  const enabledNotifLabels = [
+    notif.prefs.prayerTimes && 'Prayers',
+    notif.prefs.dailyAlarms && 'Alarms',
+    notif.prefs.newQuotes && 'Quotes',
+    notif.prefs.deenQuestions && 'Questions',
+    notif.prefs.chatMessages && 'Chat',
+  ].filter(Boolean) as string[];
+  const notifSummary =
+    enabledNotifLabels.length > 0
+      ? `On for: ${enabledNotifLabels.join(', ')}`
+      : 'All alerts paused';
+
+  const showMiniAudio = quranAudio.hasStarted && activeTab !== 'quran';
 
   return (
-    <div className="mx-auto min-h-dvh max-w-[430px] pb-[84px]">
+    <div className={`mx-auto min-h-dvh max-w-[430px] ${showMiniAudio ? 'pb-[142px]' : 'pb-[84px]'}`}>
       {/* Live Alarm Popup */}
       {planner.activeAlarm && (
         <div
           role="alertdialog"
           aria-modal="true"
-          className="fixed inset-x-4 top-4 z-50 mx-auto max-w-[400px] night-card p-4 shadow-xl border-[var(--gold)]"
+          className="fixed inset-x-4 top-4 z-50 mx-auto max-w-[400px] night-card p-4 shadow-xl"
+          style={{ borderColor: accentInfo.bg }}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
-              <Bell className="mt-0.5 h-5 w-5 text-[var(--gold)] animate-bounce" />
+              <Bell className="mt-0.5 h-5 w-5 animate-bounce" style={{ color: accentInfo.bg }} />
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gold)' }}>
+                <div
+                  className="text-[11px] font-semibold uppercase tracking-wider"
+                  style={{ color: accentInfo.bg }}
+                >
                   {planner.activeAlarm.kind === 'prayer' ? 'Salah Time' : 'Reminder Alarm'}
                 </div>
                 <div className="font-display text-[20px]" style={{ color: 'var(--night-text)' }}>
@@ -147,31 +186,42 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={planner.dismissAlarm}
-            className="mt-3 min-h-[42px] w-full rounded-[12px] font-semibold text-[14px]"
-            style={{ backgroundColor: 'var(--night-active-bg)', color: 'var(--night-active-text)' }}
+            className="mt-3 min-h-[42px] w-full rounded-[12px] text-[14px] font-semibold"
+            style={{ backgroundColor: accentInfo.bg, color: '#0F1612' }}
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Live Toast for new Chat / Question / Shared Quote */}
+      {/* Customizable Live Toast Banner */}
       {chat.toast && !planner.activeAlarm && (
         <div
           role="status"
-          className="fixed inset-x-4 top-4 z-40 mx-auto max-w-[400px] card p-3.5 shadow-lg border-[var(--gold)]"
+          className="fixed inset-x-4 top-4 z-40 mx-auto max-w-[400px] card border-2 p-3.5 shadow-lg"
+          style={{ borderColor: accentInfo.bg }}
         >
           <div className="flex items-start justify-between gap-2">
             <button
               type="button"
               onClick={() => {
+                const title = chat.toast?.title ?? '';
                 chat.dismissToast();
-                navigate(chat.toast?.title.includes('quote') ? 'quotes' : 'chat');
+                if (title.includes('Bookmark')) navigate('quotes');
+                else if (title.toLowerCase().includes('quote')) navigate('quotes');
+                else navigate('chat');
               }}
-              className="text-left min-w-0 flex-1"
+              className="min-w-0 flex-1 text-left"
             >
-              <div className="text-[12px] font-semibold text-[var(--gold)]">{chat.toast.title}</div>
-              <div className="truncate text-[13px] text-[var(--text)]">{chat.toast.body}</div>
+              <div
+                className="text-[12px] font-bold"
+                style={{ color: accentInfo.border }}
+              >
+                {chat.toast.title}
+              </div>
+              {notif.prefs.style === 'detailed' && (
+                <div className="truncate text-[13px] text-[var(--text)]">{chat.toast.body}</div>
+              )}
             </button>
             <button
               type="button"
@@ -201,7 +251,7 @@ export const App: React.FC = () => {
 
       {tracker.loading ? (
         <div className="flex flex-col items-center justify-center py-20 text-[var(--text-muted)]">
-          <Loader2 className="h-6 w-6 animate-spin text-[var(--accent)] mb-3" />
+          <Loader2 className="mb-3 h-6 w-6 animate-spin text-[var(--accent)]" />
           <p className="text-[14px]">Loading your journey…</p>
         </div>
       ) : (
@@ -226,7 +276,7 @@ export const App: React.FC = () => {
               onTogglePlanDone={planner.togglePlanCompleted}
               onTogglePlanAlarm={planner.togglePlanAlarm}
               onDeletePlan={planner.deletePlan}
-              onSaveQuote={deen.toggleSaveItem}
+              onSaveQuote={handleSaveBookmark}
               onOpenSadqah={() => navigate('sadqah')}
             />
           )}
@@ -247,10 +297,10 @@ export const App: React.FC = () => {
               progress={quran.progress}
               quranLogs={deen.quranLogs}
               savedQuotes={deen.savedQuotes}
-              onUpdateProgress={quran.updateProgress}
+              audio={quranAudio}
               onAddQuranLog={deen.addQuranLog}
               onDeleteQuranLog={deen.deleteQuranLog}
-              onToggleSaveItem={deen.toggleSaveItem}
+              onToggleSaveItem={handleSaveBookmark}
             />
           )}
 
@@ -277,6 +327,7 @@ export const App: React.FC = () => {
               }
               unreadQuotes={chat.unreadQuotes}
               totalStorageBytes={chat.totalStorageBytes}
+              notifSummary={notifSummary}
               onNavigate={navigate}
             />
           )}
@@ -321,13 +372,22 @@ export const App: React.FC = () => {
               savedQuotes={deen.savedQuotes}
               sharedQuotes={chat.sharedQuotes}
               onBack={() => navigate('more')}
-              onToggleSaveItem={deen.toggleSaveItem}
+              onToggleSaveItem={handleSaveBookmark}
               onDeleteSavedQuote={deen.deleteSavedQuote}
               onAddSharedQuote={chat.addSharedQuote}
             />
           )}
 
           {activeTab === 'tasbih' && <TasbihView onBack={() => navigate('more')} />}
+
+          {activeTab === 'notifications' && (
+            <NotificationSettingsView
+              prefs={notif.prefs}
+              onUpdate={notif.updatePrefs}
+              onBack={() => navigate('more')}
+              onSendPreviewToast={(t, b) => chat.showToast(t, b)}
+            />
+          )}
 
           {activeTab === 'settings' && (
             <SettingsView
@@ -346,6 +406,66 @@ export const App: React.FC = () => {
             />
           )}
         </main>
+      )}
+
+      {/* Floating Background Quran Mini Player (visible on ALL other tabs!) */}
+      {showMiniAudio && (
+        <div className="fixed bottom-[68px] left-1/2 z-30 w-[calc(100%-24px)] max-w-[406px] -translate-x-1/2 rounded-[16px] border border-[var(--gold)] bg-[var(--night)] px-3.5 py-2 shadow-xl">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('quran')}
+              className="min-w-0 flex-1 text-left"
+            >
+              <div
+                className="truncate text-[13px] font-semibold"
+                style={{ color: 'var(--night-text)' }}
+              >
+                {quranAudio.surahName}
+                {quranAudio.currentAyah ? ` · Ayah ${quranAudio.currentAyah.numberInSurah}` : ''}
+              </div>
+              <div className="text-[11px]" style={{ color: 'var(--gold)' }}>
+                {quranAudio.isPlaying ? 'Playing' : 'Paused'} · {quranAudio.playingLang.toUpperCase()}
+              </div>
+            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                aria-label={quranAudio.isPlaying ? 'Pause' : 'Play'}
+                onClick={quranAudio.togglePlay}
+                className="flex h-9 w-9 items-center justify-center rounded-full"
+                style={{
+                  backgroundColor: 'var(--night-active-bg)',
+                  color: 'var(--night-active-text)',
+                }}
+              >
+                {quranAudio.isPlaying ? (
+                  <Pause className="h-4 w-4 fill-current" />
+                ) : (
+                  <Play className="ml-0.5 h-4 w-4 fill-current" />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Next ayah"
+                onClick={() => quranAudio.stepAyah(1)}
+                className="flex h-8 w-8 items-center justify-center rounded-full"
+                style={{ color: 'var(--night-text)' }}
+              >
+                <SkipForward className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Stop Quran player"
+                onClick={quranAudio.stopAndHide}
+                className="flex h-8 w-8 items-center justify-center rounded-full"
+                style={{ color: 'var(--night-muted)' }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <BottomNav

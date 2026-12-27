@@ -1,0 +1,53 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { NotifAccent, NotificationPrefs } from '../types';
+
+const STORAGE_KEY = 'journey-notif-prefs-v1';
+
+export const DEFAULT_NOTIF_PREFS: NotificationPrefs = {
+  prayerTimes: true,
+  dailyAlarms: true,
+  chatMessages: false, // User explicitly asked: prayers & quotes ON, chat customizable
+  deenQuestions: true,
+  newQuotes: true,
+  showPreview: true,
+  soundEnabled: true,
+  accent: 'gold',
+  style: 'detailed',
+  durationSec: 5,
+};
+
+export const NOTIF_ACCENT_HEX: Record<NotifAccent, { label: string; bg: string; border: string }> = {
+  gold: { label: 'Gold', bg: '#D9B45F', border: '#8F6C1D' },
+  sage: { label: 'Sage', bg: '#A7C9A9', border: '#3F604A' },
+  forest: { label: 'Forest', bg: '#22362B', border: '#3F604A' },
+  cream: { label: 'Cream', bg: '#F5F1E6', border: '#C9BEA4' },
+  rose: { label: 'Rose', bg: '#D49A9A', border: '#9B4F4F' },
+};
+
+export function loadNotifPrefs(): NotificationPrefs {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return { ...DEFAULT_NOTIF_PREFS, ...(JSON.parse(raw) as Partial<NotificationPrefs>) };
+  } catch {
+    // Ignore
+  }
+  return DEFAULT_NOTIF_PREFS;
+}
+
+export function useNotificationPrefs() {
+  const [prefs, setPrefs] = useState<NotificationPrefs>(() => loadNotifPrefs());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // Ignore
+    }
+  }, [prefs]);
+
+  const updatePrefs = useCallback((patch: Partial<NotificationPrefs>) => {
+    setPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  return { prefs, updatePrefs };
+}

@@ -1,0 +1,235 @@
+import React, { useState } from 'react';
+import { ArrowLeft, Bell } from 'lucide-react';
+import type { NotifAccent, NotificationPrefs } from '../types';
+import { NOTIF_ACCENT_HEX } from '../hooks/useNotificationPrefs';
+import {
+  canUseBrowserNotifications,
+  playGentleAlarmChime,
+  requestNotificationPermission,
+  sendBrowserNotification,
+} from '../lib/times';
+
+interface NotificationSettingsViewProps {
+  prefs: NotificationPrefs;
+  onUpdate: (patch: Partial<NotificationPrefs>) => void;
+  onBack: () => void;
+  onSendPreviewToast: (title: string, body: string) => void;
+}
+
+export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> = ({
+  prefs,
+  onUpdate,
+  onBack,
+  onSendPreviewToast,
+}) => {
+  const [browserPerm, setBrowserPerm] = useState<string>(() => {
+    if (!canUseBrowserNotifications()) return 'unsupported';
+    return Notification.permission;
+  });
+
+  const accentInfo = NOTIF_ACCENT_HEX[prefs.accent];
+
+  const toggleRow = (key: keyof NotificationPrefs, title: string, desc: string) => {
+    const val = Boolean(prefs[key]);
+    return (
+      <label className="flex cursor-pointer items-center justify-between gap-3 py-3">
+        <div>
+          <div className="text-[14px] font-semibold text-[var(--text)]">{title}</div>
+          <div className="text-[12px] text-[var(--text-muted)]">{desc}</div>
+        </div>
+        <input
+          type="checkbox"
+          checked={val}
+          onChange={(e) => onUpdate({ [key]: e.target.checked })}
+          className="h-5 w-5 shrink-0 rounded accent-[var(--accent)]"
+        />
+      </label>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-3 px-5 pt-2 pb-6">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex w-fit items-center gap-1.5 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text)]"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        More
+      </button>
+
+      <div>
+        <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Notifications</h1>
+        <span className="text-[13px] text-[var(--text-muted)]">
+          Customize what notifies you, how it looks &amp; its color
+        </span>
+      </div>
+
+      {/* Browser Permission */}
+      <section className="card p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Bell className="h-5 w-5 text-[var(--gold)]" />
+            <div>
+              <div className="text-[14px] font-semibold text-[var(--text)]">Device alerts</div>
+              <div className="text-[12px] text-[var(--text-muted)]">
+                {browserPerm === 'granted'
+                  ? 'Allowed in browser'
+                  : browserPerm === 'denied'
+                  ? 'Blocked in browser settings'
+                  : browserPerm === 'unsupported'
+                  ? 'Not supported here'
+                  : 'Tap Enable to allow alerts'}
+              </div>
+            </div>
+          </div>
+          {browserPerm !== 'granted' && browserPerm !== 'unsupported' && (
+            <button
+              type="button"
+              onClick={async () => setBrowserPerm(await requestNotificationPermission())}
+              className="btn-primary min-h-[38px] px-3.5 text-[13px]"
+            >
+              Enable
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* What should notify you */}
+      <section className="card divide-y divide-[var(--border)] px-4 py-1">
+        {toggleRow('prayerTimes', 'Prayer time alerts', 'Ring when Fajr, Dhuhr, Asr, Maghrib, or Isha starts')}
+        {toggleRow('dailyAlarms', 'Daily plan alarms', 'Alarms for your Nafl, Quran, or work notes')}
+        {toggleRow('newQuotes', 'New Quran quotes', 'Alert when a new quote or ayah is shared')}
+        {toggleRow('deenQuestions', 'Deen questions', 'Alert when a Question is asked in chat')}
+        {toggleRow('chatMessages', 'Regular chat messages', 'Turn off if you only want prayers & quotes')}
+      </section>
+
+      {/* Content & Sound */}
+      <section className="card divide-y divide-[var(--border)] px-4 py-1">
+        {toggleRow('showPreview', 'Show message preview', 'Display quote/chat text inside the banner')}
+        {toggleRow('soundEnabled', 'Play gentle chime', 'Soft 3-note tone for alarms & alerts')}
+      </section>
+
+      {/* Appearance & Color Customizer */}
+      <section className="card p-4 space-y-4">
+        <h2 className="font-display text-[20px] text-[var(--text)]">Banner appearance</h2>
+
+        <div>
+          <div className="mb-2 text-[13px] font-semibold text-[var(--text)]">Accent color</div>
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(NOTIF_ACCENT_HEX) as NotifAccent[]).map((key) => {
+              const info = NOTIF_ACCENT_HEX[key];
+              const active = prefs.accent === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => onUpdate({ accent: key })}
+                  className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-semibold"
+                  style={{
+                    borderColor: active ? info.border : 'var(--border)',
+                    backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg)',
+                  }}
+                >
+                  <span
+                    className="h-3.5 w-3.5 rounded-full border border-black/15"
+                    style={{ backgroundColor: info.bg }}
+                  />
+                  {info.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-2 text-[13px] font-semibold text-[var(--text)]">Banner style</div>
+          <div className="grid grid-cols-2 gap-2">
+            {(['compact', 'detailed'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => onUpdate({ style: st })}
+                className="min-h-[40px] rounded-[12px] border text-[13px] font-semibold capitalize"
+                style={
+                  prefs.style === st
+                    ? {
+                        backgroundColor: 'var(--accent)',
+                        borderColor: 'var(--accent)',
+                        color: 'var(--accent-contrast)',
+                      }
+                    : {
+                        backgroundColor: 'var(--bg)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--text-muted)',
+                      }
+                }
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-2 text-[13px] font-semibold text-[var(--text)]">Display duration</div>
+          <div className="grid grid-cols-3 gap-2">
+            {([3, 5, 8] as const).map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => onUpdate({ durationSec: sec })}
+                className="min-h-[40px] rounded-[12px] border text-[13px] font-semibold tabular-nums"
+                style={
+                  prefs.durationSec === sec
+                    ? {
+                        backgroundColor: 'var(--accent)',
+                        borderColor: 'var(--accent)',
+                        color: 'var(--accent-contrast)',
+                      }
+                    : {
+                        backgroundColor: 'var(--bg)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--text-muted)',
+                      }
+                }
+              >
+                {sec}s
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Live Preview */}
+        <div
+          className="rounded-[16px] border-2 bg-[var(--surface)] px-3.5 py-3"
+          style={{ borderColor: accentInfo.bg }}
+        >
+          <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: accentInfo.border }}>
+            Live preview · Asr Prayer
+          </div>
+          {prefs.style === 'detailed' && prefs.showPreview && (
+            <div className="mt-0.5 text-[13px] text-[var(--text)]">
+              For indeed, with hardship comes ease. (94:6)
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (prefs.soundEnabled) playGentleAlarmChime();
+            onSendPreviewToast(
+              'New Quote · Test',
+              prefs.showPreview ? 'For indeed, with hardship comes ease. (94:6)' : 'Open to view'
+            );
+            sendBrowserNotification('Journey Test', 'Your notifications are customized and working!');
+          }}
+          className="btn-primary w-full"
+        >
+          Send test notification
+        </button>
+      </section>
+    </div>
+  );
+};

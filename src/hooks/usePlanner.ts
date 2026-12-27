@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import type { DailyPlan, PlanCategory, PrayerSchedule } from '../types';
+import type { DailyPlan, NotificationPrefs, PlanCategory, PrayerSchedule } from '../types';
 import { supabase } from '../lib/supabase';
 import {
   DEFAULT_SCHEDULE,
@@ -25,9 +25,10 @@ interface ActiveAlarm {
 interface UsePlannerParams {
   user: User | null;
   demoMode: boolean;
+  notifPrefs: NotificationPrefs;
 }
 
-export function usePlanner({ user, demoMode }: UsePlannerParams) {
+export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
   const [schedule, setSchedule] = useState<PrayerSchedule>(DEFAULT_SCHEDULE);
   const [plans, setPlans] = useState<DailyPlan[]>([]);
   const [nextPrayer, setNextPrayer] = useState<NextPrayerInfo>(() => getNextPrayer(DEFAULT_SCHEDULE));
@@ -119,16 +120,18 @@ export function usePlanner({ user, demoMode }: UsePlannerParams) {
           const fireKey = `plan:${plan.id}:${todayIso}:${hhmm}`;
           if (!firedKeysRef.current.has(fireKey)) {
             firedKeysRef.current.add(fireKey);
-            const t12 = format12Hour(plan.alarm_time);
-            setActiveAlarm({ id: plan.id, title: plan.title, time12h: t12, kind: 'plan' });
-            playGentleAlarmChime();
-            sendBrowserNotification('Journey Alarm', `${plan.title} (${t12})`);
+            if (notifPrefs.dailyAlarms) {
+              const t12 = format12Hour(plan.alarm_time);
+              setActiveAlarm({ id: plan.id, title: plan.title, time12h: t12, kind: 'plan' });
+              if (notifPrefs.soundEnabled) playGentleAlarmChime();
+              sendBrowserNotification('Journey Alarm', `${plan.title} (${t12})`);
+            }
           }
         }
       }
 
       // 2. Check 5 Salah time alarms
-      if (prayerAlarmsEnabled) {
+      if (prayerAlarmsEnabled && notifPrefs.prayerTimes) {
         const entries: Array<[string, string]> = [
           ['Fajr', scheduleRef.current.fajr],
           ['Dhuhr', scheduleRef.current.dhuhr],
@@ -143,7 +146,7 @@ export function usePlanner({ user, demoMode }: UsePlannerParams) {
               firedKeysRef.current.add(fireKey);
               const t12 = format12Hour(time);
               setActiveAlarm({ id: fireKey, title: `${name} time`, time12h: t12, kind: 'prayer' });
-              playGentleAlarmChime();
+              if (notifPrefs.soundEnabled) playGentleAlarmChime();
               sendBrowserNotification(`${name} Prayer`, `It is time for ${name} (${t12}).`);
             }
           }
@@ -154,7 +157,7 @@ export function usePlanner({ user, demoMode }: UsePlannerParams) {
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [prayerAlarmsEnabled]);
+  }, [notifPrefs.dailyAlarms, notifPrefs.prayerTimes, notifPrefs.soundEnabled, prayerAlarmsEnabled]);
 
   const togglePrayerAlarms = useCallback((enabled: boolean) => {
     setPrayerAlarmsEnabled(enabled);

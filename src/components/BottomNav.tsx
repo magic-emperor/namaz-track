@@ -23,6 +23,7 @@ function isMoreSection(tab: TabId): boolean {
     tab === 'sadqah' ||
     tab === 'quotes' ||
     tab === 'tasbih' ||
+    tab === 'notifications' ||
     tab === 'settings'
   );
 }
