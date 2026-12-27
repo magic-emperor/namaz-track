@@ -114,6 +114,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [fetchingTimes, setFetchingTimes] = useState(false);
   const [scheduleMsg, setScheduleMsg] = useState<string | null>(null);
 
+  const QUICK_CITIES = ['Mumbai', 'Delhi', 'Hyderabad', 'Bengaluru', 'Kolkata', 'Lucknow'];
+
   const [showPlanForm, setShowPlanForm] = useState(false);
   const [planFilter, setPlanFilter] = useState<'all' | PlanCategory>('all');
   const [showCompletedPlans, setShowCompletedPlans] = useState(false);
@@ -185,12 +187,17 @@ export const TodayView: React.FC<TodayViewProps> = ({
     window.setTimeout(() => setRangeSavedMsg(null), 3000);
   };
 
-  const handleFetchCityTimes = async () => {
-    if (!city.trim()) return;
+  const handleFetchCityTimes = async (cityOverride?: string) => {
+    const targetCity = (cityOverride ?? city).trim();
+    if (!targetCity) {
+      setScheduleMsg('Please type your city name (e.g., Mumbai) or tap one below.');
+      return;
+    }
+    if (cityOverride) setCity(cityOverride);
     setScheduleMsg(null);
     setFetchingTimes(true);
     try {
-      const fetched = await fetchPrayerTimesByCity(city, country || 'India');
+      const fetched = await fetchPrayerTimesByCity(targetCity, country || 'India');
       setDraftSchedule(fetched);
       await onSaveSchedule(fetched);
       setScheduleMsg(`Updated 12-hour times for ${fetched.city}.`);
@@ -386,33 +393,70 @@ export const TodayView: React.FC<TodayViewProps> = ({
             className="mt-3.5 space-y-3 border-t pt-3.5 text-[13px]"
             style={{ borderColor: 'var(--night-border)' }}
           >
-            {/* Optional auto-fetch by city */}
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                placeholder="City (e.g. Mumbai)"
-                className="rounded-[12px] border bg-transparent px-3 py-2 text-[13px]"
-                style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
-              />
-              <input
-                value={country}
-                onChange={(e) => setCountry(e.target.value)}
-                placeholder="Country"
-                className="rounded-[12px] border bg-transparent px-3 py-2 text-[13px]"
-                style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
-              />
+            {/* Quick-pick Indian cities + auto-fetch button */}
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={city}
+                  onChange={(e) => {
+                    setCity(e.target.value);
+                    if (scheduleMsg) setScheduleMsg(null);
+                  }}
+                  placeholder="City (e.g. Mumbai)"
+                  className="rounded-[12px] border px-3 py-2 text-[13px] placeholder:opacity-65"
+                  style={{
+                    borderColor: 'var(--night-border)',
+                    color: 'var(--night-text)',
+                    backgroundColor: 'rgba(255,255,255,0.06)',
+                  }}
+                />
+                <input
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  placeholder="Country"
+                  className="rounded-[12px] border px-3 py-2 text-[13px]"
+                  style={{
+                    borderColor: 'var(--night-border)',
+                    color: 'var(--night-text)',
+                    backgroundColor: 'rgba(255,255,255,0.06)',
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_CITIES.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    disabled={fetchingTimes}
+                    onClick={() => void handleFetchCityTimes(c)}
+                    className="rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition hover:opacity-90"
+                    style={{
+                      borderColor: city.toLowerCase() === c.toLowerCase() ? 'var(--gold)' : 'var(--night-border)',
+                      color: city.toLowerCase() === c.toLowerCase() ? '#0F1612' : 'var(--night-text)',
+                      backgroundColor:
+                        city.toLowerCase() === c.toLowerCase() ? 'var(--gold)' : 'rgba(255,255,255,0.04)',
+                    }}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                disabled={fetchingTimes}
+                onClick={() => void handleFetchCityTimes()}
+                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-[12px] font-semibold text-[13px] transition hover:opacity-92 disabled:opacity-60"
+                style={{
+                  backgroundColor: 'var(--gold)',
+                  color: '#0F1612',
+                }}
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                {fetchingTimes ? 'Fetching times…' : 'Auto-fill prayer times by city'}
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={fetchingTimes || !city.trim()}
-              onClick={() => void handleFetchCityTimes()}
-              className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-[12px] border font-semibold text-[13px] disabled:opacity-50"
-              style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              {fetchingTimes ? 'Fetching times…' : 'Auto-fill prayer times by city'}
-            </button>
 
             <div className="space-y-2.5">
               {PRAYERS.map((name) => {
