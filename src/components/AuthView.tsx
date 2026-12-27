@@ -6,6 +6,7 @@ import {
   rememberAccount,
   type SavedAccount,
 } from '../lib/profiles';
+import { SiteFooter } from './SiteFooter';
 
 interface AuthViewProps {
   isSupabaseConfigured: boolean;
@@ -234,6 +235,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
           </p>
         </form>
       )}
+      <div className="mt-4 -mx-5">
+        <SiteFooter />
+      </div>
     </div>
   );
 };

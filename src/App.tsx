@@ -26,6 +26,7 @@ import { QuotesView } from './components/QuotesView';
 import { TasbihView } from './components/TasbihView';
 import { NotificationSettingsView } from './components/NotificationSettingsView';
 import { SettingsView } from './components/SettingsView';
+import { SiteFooter } from './components/SiteFooter';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('today');
@@ -409,6 +410,8 @@ export const App: React.FC = () => {
               onSignOut={() => void handleSignOut()}
             />
           )}
+
+          <SiteFooter />
         </main>
       )}
 

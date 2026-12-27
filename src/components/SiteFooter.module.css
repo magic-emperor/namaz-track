@@ -1,0 +1,389 @@
+/* ============================================================
+   SiteFooter — Editorial footer inspired by EDITAR, harmonized
+   with My Journey to Allah (Deep Forest & Warm Gold palette).
+   ============================================================ */
+
+.footer {
+  margin: 1.5rem 1rem 0.5rem;
+  border-radius: 24px;
+  background: #14211a;
+  color: #ddd8ca;
+  border: 1px solid rgba(217, 180, 95, 0.22);
+  overflow: hidden;
+  box-sizing: border-box;
+  box-shadow: 0 10px 30px rgba(15, 22, 18, 0.16);
+}
+
+/* ── Top section ── */
+.top {
+  padding: 1.65rem 1.35rem 1.35rem;
+  border-bottom: 1px solid rgba(238, 233, 219, 0.1);
+}
+
+.brandCol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.logoText {
+  font-family: 'Marcellus', Georgia, serif;
+  font-size: 0.98rem;
+  font-weight: 400;
+  letter-spacing: 0.34em;
+  color: #f4f0e4;
+}
+
+.brandTagline {
+  margin: 0.15rem 0 0;
+  font-size: 0.84rem;
+  color: #d9b45f;
+  line-height: 1.4;
+}
+
+.brandSub {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #a9b6aa;
+  line-height: 1.55;
+}
+
+/* ── Compact Kinetic Portfolio, LinkedIn & Aien Pills ── */
+.makerPills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.48rem;
+  margin-top: 0.65rem;
+}
+
+.makerPill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 32px;
+  padding: 0 0.82rem 0 0.48rem;
+  border-radius: 9999px;
+  background: #1c2d24;
+  border: 1px solid rgba(238, 233, 219, 0.14);
+  color: #eee9db;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    border-color 220ms ease,
+    background 220ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease;
+}
+
+.makerPill:hover {
+  background: #23382d;
+  border-color: rgba(217, 180, 95, 0.55);
+  transform: translateY(-1.5px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+/* Perimeter light-beam orbiting each pill rim */
+.pillBeam {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  pointer-events: none;
+  z-index: 2;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  overflow: hidden;
+}
+
+.pillBeam::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 240%;
+  aspect-ratio: 1;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 270deg,
+    rgba(217, 180, 95, 0.42) 315deg,
+    #d9b45f 345deg,
+    rgba(244, 240, 228, 0.92) 355deg,
+    transparent 360deg
+  );
+  transform: translate(-50%, -50%) rotate(0deg);
+  animation: beamOrbit 4.5s linear infinite;
+}
+
+.makerPill:nth-child(2) .pillBeam::before {
+  animation-delay: -2.25s;
+}
+
+.makerPill:nth-child(3) .pillBeam::before {
+  animation-delay: -1.5s;
+}
+
+@keyframes beamOrbit {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.pillIconWrap {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+
+.pillSvg {
+  width: 19px;
+  height: 19px;
+  overflow: visible;
+}
+
+.pillOrbit {
+  transform-origin: 10px 10px;
+  animation: spinOrbit 3.6s linear infinite;
+}
+
+.pillOrbitReverse {
+  transform-origin: 10px 10px;
+  animation: spinOrbit 3.6s linear infinite reverse;
+}
+
+@keyframes spinOrbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.liStroke {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 0;
+}
+
+.makerPill:hover .liStroke {
+  animation: drawGlyph 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes drawGlyph {
+  0% {
+    stroke-dashoffset: 20;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Dual-layer kinetic text roll on hover */
+.pillRoll {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  overflow: hidden;
+  line-height: 1.2;
+}
+
+.pillText,
+.pillTextAlt {
+  display: block;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pillTextAlt {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  color: #d9b45f;
+  white-space: nowrap;
+}
+
+.makerPill:hover .pillText,
+.makerPill:hover .pillTextAlt {
+  transform: translateY(-100%);
+}
+
+/* ── Editorial mini-grid ── */
+.infoGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.15rem;
+  margin-top: 1.25rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid rgba(238, 233, 219, 0.08);
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.colHeading {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #87988a;
+  text-transform: uppercase;
+}
+
+.colList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.colList li,
+.colBody {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #b6c2b7;
+  line-height: 1.48;
+}
+
+/* ── Staggered serif wordmark ── */
+.wordmarkWrap {
+  position: relative;
+  padding: 0.95rem 1.25rem 0.75rem;
+  overflow: hidden;
+  user-select: none;
+}
+
+.wordmark {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-family: 'Marcellus', Georgia, serif;
+  font-size: clamp(28px, 11.5vw, 46px);
+  font-weight: 400;
+  color: #eee9db;
+  line-height: 1;
+}
+
+.wordmarkChar {
+  display: inline-block;
+  transition:
+    color 240ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wordmarkIn .wordmarkChar {
+  animation: letterReveal 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wordmarkChar:hover {
+  color: #d9b45f;
+  transform: translateY(-3px);
+}
+
+@keyframes letterReveal {
+  from {
+    opacity: 0.18;
+    transform: translateY(14px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+/* ── Bottom credit strip ── */
+.bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  padding: 0.95rem 1.35rem 1.15rem;
+  border-top: 1px solid rgba(238, 233, 219, 0.1);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.creditLine {
+  font-size: 0.75rem;
+  color: #a9b6aa;
+  line-height: 1.5;
+}
+
+.creditLink {
+  color: #d9b45f;
+  text-decoration: none;
+  font-weight: 600;
+  position: relative;
+  transition: color 140ms ease;
+}
+
+.creditLink::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 1px;
+  background: #d9b45f;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.creditLink:hover {
+  color: #ebd08c;
+}
+
+.creditLink:hover::after {
+  transform: scaleX(1);
+  background: #ebd08c;
+}
+
+.creditSep {
+  margin: 0 0.38rem;
+  color: #657668;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.25rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(238, 233, 219, 0.06);
+}
+
+.copyright {
+  font-size: 0.7rem;
+  color: #829384;
+}
+
+.motto {
+  font-size: 0.7rem;
+  color: #8fa092;
+  font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pillBeam::before,
+  .pillOrbit,
+  .pillOrbitReverse,
+  .liStroke,
+  .wordmarkIn .wordmarkChar {
+    animation: none !important;
+  }
+}
