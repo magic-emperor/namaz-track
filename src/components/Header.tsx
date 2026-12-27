@@ -6,6 +6,7 @@ interface HeaderProps {
   syncState: SyncState;
   pendingCount: number;
   demoMode: boolean;
+  displayName?: string | null;
   isDark: boolean;
   isSettingsOpen: boolean;
   onToggleTheme: () => void;
@@ -17,6 +18,7 @@ export const Header: React.FC<HeaderProps> = ({
   syncState,
   pendingCount,
   demoMode,
+  displayName,
   isDark,
   isSettingsOpen,
   onToggleTheme,
@@ -54,6 +56,11 @@ export const Header: React.FC<HeaderProps> = ({
         <span className="font-display text-[17px] tracking-wide text-[var(--text)]">
           Journey
         </span>
+        {displayName && !demoMode && (
+          <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+            {displayName}
+          </span>
+        )}
         {renderStatus()}
       </div>
 

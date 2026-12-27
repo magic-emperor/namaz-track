@@ -4,6 +4,7 @@ import { CURRENCY_OPTIONS, type ThemePreference, type UserSettings } from '../ty
 interface SettingsViewProps {
   today: string;
   userEmail?: string;
+  displayName?: string | null;
   demoMode: boolean;
   settings: UserSettings;
   themePreference: ThemePreference;
@@ -17,6 +18,7 @@ interface SettingsViewProps {
 export const SettingsView: React.FC<SettingsViewProps> = ({
   today,
   userEmail,
+  displayName,
   demoMode,
   settings,
   themePreference,
@@ -189,9 +191,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             Interactive Preview Mode — data is stored locally in this browser.
           </p>
         ) : userEmail ? (
-          <p className="text-[13px] text-[var(--text-muted)]">
-            Signed in as <strong className="text-[var(--text)]">{userEmail}</strong>
-          </p>
+          <div className="text-[13px] text-[var(--text-muted)]">
+            {displayName && (
+              <div className="font-display text-[18px] text-[var(--text)]">{displayName}</div>
+            )}
+            <div>Signed in as <strong className="text-[var(--text)]">{userEmail}</strong></div>
+          </div>
         ) : null}
 
         <button
@@ -223,7 +228,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           className="min-h-[48px] w-full rounded-[14px] font-semibold text-[14px] transition"
           style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
         >
-          {demoMode ? 'Exit preview' : 'Sign out'}
+          {demoMode ? 'Exit preview' : 'Switch profile / Sign out'}
         </button>
       </section>
     </div>

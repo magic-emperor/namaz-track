@@ -5,6 +5,7 @@ import { useAuth } from './hooks/useAuth';
 import { useTheme } from './hooks/useTheme';
 import { useTracker } from './hooks/useTracker';
 import { calculateSadqah, calculateStreaks } from './lib/calculations';
+import { resolveDisplayName } from './lib/profiles';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { AuthView } from './components/AuthView';
@@ -44,6 +45,8 @@ export const App: React.FC = () => {
       tracker.today,
     ]
   );
+
+  const displayName = useMemo(() => resolveDisplayName(auth.user?.email), [auth.user?.email]);
 
   const handleToggleTheme = () => {
     const next = theme.isDark ? 'light' : 'dark';
@@ -93,6 +96,7 @@ export const App: React.FC = () => {
         syncState={tracker.syncState}
         pendingCount={tracker.pendingCount}
         demoMode={auth.demoMode}
+        displayName={displayName}
         isDark={theme.isDark}
         isSettingsOpen={activeTab === 'settings'}
         onToggleTheme={handleToggleTheme}
@@ -160,6 +164,7 @@ export const App: React.FC = () => {
             <SettingsView
               today={tracker.today}
               userEmail={auth.user?.email}
+              displayName={displayName}
               demoMode={auth.demoMode}
               settings={tracker.settings}
               themePreference={theme.preference}
