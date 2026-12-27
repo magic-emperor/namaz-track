@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   BellOff,
@@ -140,9 +140,59 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [completionVerse, setCompletionVerse] = useState<CuratedVerse>(() =>
     getRandomHeartwarmingVerse()
   );
+  const [showCompletedList, setShowCompletedList] = useState(false);
+  const [nowTs, setNowTs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNowTs(Date.now()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
 
   const entry = getEntry(entries, selectedDay);
   const isSelectedToday = selectedDay === today;
+  const allFiveDone = !entry.x && PRAYERS.every((_, idx) => Boolean(entry.p?.[idx]));
+  const hideChecklistKey = 'journey-hide-prayers-until-v1';
+
+  // Auto-hide the 5-prayer checklist until 4:00 AM tomorrow once all 5 are completed
+  const hideUntilTs = (() => {
+    try {
+      const raw = Number(localStorage.getItem(hideChecklistKey) || 0);
+      return Number.isFinite(raw) ? raw : 0;
+    } catch {
+      return 0;
+    }
+  })();
+
+  useEffect(() => {
+    if (!isSelectedToday) return;
+    if (allFiveDone) {
+      if (hideUntilTs <= Date.now()) {
+        const next4 = new Date();
+        next4.setHours(4, 0, 0, 0);
+        if (next4.getTime() <= Date.now()) {
+          next4.setDate(next4.getDate() + 1);
+        }
+        try {
+          localStorage.setItem(hideChecklistKey, String(next4.getTime()));
+        } catch {
+          // Ignore
+        }
+      }
+    } else if (hideUntilTs > 0) {
+      try {
+        localStorage.removeItem(hideChecklistKey);
+      } catch {
+        // Ignore
+      }
+      setShowCompletedList(false);
+    }
+  }, [allFiveDone, hideUntilTs, isSelectedToday]);
+
+  const isChecklistHiddenUntil4AM =
+    isSelectedToday &&
+    allFiveDone &&
+    !showCompletedList &&
+    (hideUntilTs === 0 || nowTs < hideUntilTs);
   const currentMonth = today.slice(0, 7);
   const monthTahajjud = countTahajjudNights(
     entries,
@@ -639,9 +689,40 @@ export const TodayView: React.FC<TodayViewProps> = ({
         </button>
       </section>
 
-      {/* Prayer Checklist Card with 12-hour AM/PM time beside each prayer */}
-      <section className="card divide-y divide-[var(--border)] overflow-hidden">
-        {PRAYERS.map((name, idx) => {
+      {/* Prayer Checklist Card — hides automatically until 4:00 AM once all 5 are completed */}
+      {isChecklistHiddenUntil4AM ? (
+        <section className="card flex items-center justify-between gap-3 px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-semibold text-[var(--accent)]">
+              All 5 prayers done ✓
+            </div>
+            <div className="text-[11.5px] text-[var(--text-muted)]">
+              Checklist hidden until 4:00 AM tomorrow
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowCompletedList(true)}
+            className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text)] hover:border-[var(--accent)]"
+          >
+            Show
+          </button>
+        </section>
+      ) : (
+        <section className="card divide-y divide-[var(--border)] overflow-hidden">
+          {isSelectedToday && allFiveDone && showCompletedList && (
+            <div className="flex items-center justify-between bg-[var(--bg)] px-4 py-2 text-[12px] text-[var(--text-muted)]">
+              <span>All 5 done · resets at 4:00 AM</span>
+              <button
+                type="button"
+                onClick={() => setShowCompletedList(false)}
+                className="font-semibold text-[var(--accent)]"
+              >
+                Hide
+              </button>
+            </div>
+          )}
+          {PRAYERS.map((name, idx) => {
           const done = !!entry.p?.[idx];
           const excused = !!entry.x;
           const time12 = format12Hour(schedule[getPrayerTimeKey(name)]);
@@ -706,6 +787,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
           );
         })}
       </section>
+      )}
 
       {/* Deep Forest Night Card: Tahajjud */}
       <section className="night-card p-4">
