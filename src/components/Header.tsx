@@ -1,0 +1,94 @@
+import React from 'react';
+import { Moon, Settings, Sun } from 'lucide-react';
+import type { SyncState } from '../types';
+
+interface HeaderProps {
+  syncState: SyncState;
+  pendingCount: number;
+  demoMode: boolean;
+  isDark: boolean;
+  isSettingsOpen: boolean;
+  onToggleTheme: () => void;
+  onOpenSettings: () => void;
+  onRetrySync: () => void;
+}
+
+export const Header: React.FC<HeaderProps> = ({
+  syncState,
+  pendingCount,
+  demoMode,
+  isDark,
+  isSettingsOpen,
+  onToggleTheme,
+  onOpenSettings,
+  onRetrySync,
+}) => {
+  const renderStatus = () => {
+    if (demoMode) {
+      return (
+        <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-muted)]">
+          Preview
+        </span>
+      );
+    }
+    if (syncState === 'offline' || syncState === 'error') {
+      return (
+        <button
+          type="button"
+          onClick={onRetrySync}
+          className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+          style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+        >
+          {syncState === 'offline'
+            ? `Offline${pendingCount > 0 ? ` (${pendingCount})` : ''}`
+            : 'Retry sync'}
+        </button>
+      );
+    }
+    return null;
+  };
+
+  return (
+    <header className="flex items-center justify-between px-5 pt-4 pb-1">
+      <div className="flex items-center gap-2.5">
+        <span className="font-display text-[17px] tracking-wide text-[var(--text)]">
+          Journey
+        </span>
+        {renderStatus()}
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+        >
+          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="Settings"
+          aria-current={isSettingsOpen ? 'page' : undefined}
+          className="flex h-9 w-9 items-center justify-center rounded-xl border transition"
+          style={
+            isSettingsOpen
+              ? {
+                  backgroundColor: 'var(--accent)',
+                  borderColor: 'var(--accent)',
+                  color: 'var(--accent-contrast)',
+                }
+              : {
+                  backgroundColor: 'var(--surface)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--text-muted)',
+                }
+          }
+        >
+          <Settings className="h-4 w-4" />
+        </button>
+      </div>
+    </header>
+  );
+};

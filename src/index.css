@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Light harmony palette */
+:root {
+  --bg: #F6F3EC;
+  --surface: #FFFDF8;
+  --surface-muted: #ECE7DA;
+  --border: #DBD3C0;
+  --text: #1B241E;
+  --text-muted: #5C6B5E;
+  --accent: #3F6343;
+  --accent-contrast: #F6F3EC;
+  --accent-soft: rgba(63, 99, 67, 0.12);
+  --gold: #A6863B;
+  --gold-soft: rgba(166, 134, 59, 0.14);
+  --danger: #A6473D;
+  --danger-soft: rgba(166, 71, 61, 0.12);
+}
+
+/* Exact design palette: Reflect, dark */
+.dark {
+  --bg: #0F1612;
+  --surface: #18221C;
+  --surface-muted: #1F2C24;
+  --border: #2B382F;
+  --text: #EEE9DB;
+  --text-muted: #A9B6AA;
+  --accent: #A7C9A9;
+  --accent-contrast: #0F1612;
+  --accent-soft: rgba(167, 201, 169, 0.14);
+  --gold: #C8B275;
+  --gold-soft: rgba(200, 178, 117, 0.14);
+  --danger: #DF867D;
+  --danger-soft: rgba(223, 134, 125, 0.14);
+}
+
+@layer base {
+  html {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: 'Figtree', system-ui, -apple-system, sans-serif;
+    font-size: 15px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--bg);
+    color: var(--text);
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Marcellus', Georgia, serif;
+    font-weight: 400;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  textarea::placeholder,
+  input::placeholder {
+    color: var(--text-muted);
+    opacity: 0.72;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.field {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text);
+  padding: 12px 14px;
+  transition: border-color 150ms ease;
+}
+
+.field:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-pb {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}

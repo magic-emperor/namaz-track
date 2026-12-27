@@ -1,0 +1,104 @@
+export const PRAYERS = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as const;
+export type PrayerName = (typeof PRAYERS)[number];
+
+export const PRAYER_ARABIC: Record<PrayerName, string> = {
+  Fajr: 'الفجر',
+  Dhuhr: 'الظهر',
+  Asr: 'العصر',
+  Maghrib: 'المغرب',
+  Isha: 'العشاء',
+};
+
+export const PRAYER_TIMES_HINT: Record<PrayerName, string> = {
+  Fajr: 'Dawn',
+  Dhuhr: 'Midday',
+  Asr: 'Afternoon',
+  Maghrib: 'Sunset',
+  Isha: 'Night',
+};
+
+/**
+ * Matches the JSONB shape stored in `public.entries.data`.
+ * Kept compact and 100% compatible with the original prototype.
+ */
+export interface DayEntry {
+  /** 5-element array matching PRAYERS order: 1 = prayed, 0 = not prayed */
+  p?: number[];
+  /** Excused day (e.g., period): neutral for streak, exempt from Sadqah */
+  x?: boolean;
+  /** Tahajjud for the night leading into this morning: true = prayed, false = missed, null/undefined = unset */
+  t?: boolean | null;
+  /** Reflection: grateful for */
+  grateful?: string;
+  /** Reflection: a dua I am making */
+  dua?: string;
+  /** Reflection: connection rating (1-5) */
+  r?: number;
+  /** Reflection: intention for tomorrow */
+  intention?: string;
+}
+
+export type EntriesMap = Record<string, DayEntry>;
+
+export interface Payment {
+  id: string;
+  user_id?: string;
+  amount: number;
+  paid_on: string;
+  note?: string | null;
+  created_at?: string;
+}
+
+export type ThemePreference = 'light' | 'dark' | 'system';
+
+export interface UserSettings {
+  sadqah_rate: number;
+  currency_symbol: string;
+  currency_code: string;
+  start_date: string;
+  show_hijri: boolean;
+  theme: ThemePreference;
+}
+
+export type CurrencyOption = {
+  code: string;
+  symbol: string;
+  label: string;
+};
+
+export const CURRENCY_OPTIONS: CurrencyOption[] = [
+  { code: 'INR', symbol: '₹', label: 'Indian Rupee (₹)' },
+  { code: 'USD', symbol: '$', label: 'US Dollar ($)' },
+  { code: 'GBP', symbol: '£', label: 'British Pound (£)' },
+  { code: 'EUR', symbol: '€', label: 'Euro (€)' },
+  { code: 'SAR', symbol: '﷼', label: 'Saudi Riyal (﷼)' },
+  { code: 'AED', symbol: 'AED ', label: 'UAE Dirham' },
+  { code: 'PKR', symbol: 'Rs ', label: 'Pakistani Rupee (Rs)' },
+  { code: 'BDT', symbol: '৳', label: 'Bangladeshi Taka (৳)' },
+];
+
+export type TabId = 'today' | 'progress' | 'reflect' | 'sadqah' | 'settings';
+
+export type SyncState = 'idle' | 'saving' | 'saved' | 'offline' | 'error';
+
+export interface StreakStats {
+  current: number;
+  best: number;
+}
+
+export interface SadqahSummary {
+  missedNights: number;
+  missedDays: string[];
+  totalOwed: number;
+  given: number;
+  due: number;
+  credit: number;
+  rate: number;
+}
+
+export interface PrayerConsistency {
+  name: PrayerName;
+  count: number;
+  totalEligibleDays: number;
+  percent: number;
+}
