@@ -174,3 +174,64 @@
 .safe-pb {
   padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
+
+/* Ornamental Mushaf Page Frame (inspired by Madinah Mushaf / Photo 1) */
+.mushaf-frame {
+  background-color: #fbfaf2;
+  color: #16241b;
+  border: 2px solid #2e6b52;
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: 0 6px 24px rgba(15, 22, 18, 0.14);
+}
+
+.dark .mushaf-frame {
+  background-color: #16201a;
+  color: #f1ecdf;
+  border-color: #5c9175;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+}
+
+.mushaf-inner {
+  border: 1.5px solid #9ab8a6;
+  border-radius: 11px;
+  padding: 14px 16px 16px;
+}
+
+.dark .mushaf-inner {
+  border-color: rgba(167, 201, 169, 0.32);
+}
+
+@keyframes pageSlideNextRtl {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pageSlideNextLtr {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.page-turn-rtl {
+  animation: pageSlideNextRtl 240ms ease-out;
+}
+
+.page-turn-ltr {
+  animation: pageSlideNextLtr 240ms ease-out;
+}
+
+.font-arabic {
+  font-family: 'Amiri', 'Traditional Arabic', 'Scheherazade New', Georgia, serif;
+}
