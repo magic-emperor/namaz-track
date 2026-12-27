@@ -96,6 +96,11 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
       <section className="card divide-y divide-[var(--border)] px-4 py-1">
         {toggleRow('prayerTimes', 'Prayer time alerts', 'Ring when Fajr, Dhuhr, Asr, Maghrib, or Isha starts')}
         {toggleRow('dailyAlarms', 'Daily plan alarms', 'Alarms for your Nafl, Quran, or work notes')}
+        {toggleRow(
+          'partnerUpdates',
+          'Partner progress & Dua updates',
+          'Notify when Faizan/Mehnaz completes a prayer, Tahajjud, task, or posts a Dua'
+        )}
         {toggleRow('newQuotes', 'New Quran quotes', 'Alert when a new quote or ayah is shared')}
         {toggleRow('deenQuestions', 'Deen questions', 'Alert when a Question is asked in chat')}
         {toggleRow('chatMessages', 'Regular chat messages', 'Turn off if you only want prayers & quotes')}

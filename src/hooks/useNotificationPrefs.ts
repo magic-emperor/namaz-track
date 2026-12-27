@@ -9,6 +9,7 @@ export const DEFAULT_NOTIF_PREFS: NotificationPrefs = {
   chatMessages: true, // Enabled by default so chat alerts appear immediately
   deenQuestions: true,
   newQuotes: true,
+  partnerUpdates: true,
   showPreview: true,
   soundEnabled: true,
   soundTone: 'chime',
