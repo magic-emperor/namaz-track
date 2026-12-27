@@ -58,7 +58,14 @@ interface QuranAudioController {
   isPlaying: boolean;
   loading: boolean;
   error: string | null;
-  loadSurah: (num: number, reciterId: string, nameEn?: string, nameAr?: string) => Promise<void>;
+  loadSurah: (
+    num: number,
+    reciterId: string,
+    nameEn?: string,
+    nameAr?: string,
+    initialAyah?: number,
+    initialMode?: AudioMode
+  ) => Promise<void>;
   playSegment: (idx: number, lang: 'arabic' | 'english' | 'urdu') => void;
   togglePlay: () => void;
   switchMode: (mode: AudioMode) => void;
@@ -71,6 +78,7 @@ interface QuranViewProps {
   quranLogs: QuranLog[];
   savedQuotes: SavedQuote[];
   audio: QuranAudioController;
+  onUpdateProgress: (patch: Partial<QuranProgress>) => void;
   onAddQuranLog: (input: {
     day: string;
     surah: string;
@@ -105,7 +113,6 @@ const AUDIO_MODES: Array<{ id: AudioMode; label: string }> = [
 
 const BISMILLAH_AR = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
 const TOTAL_MUSHAF_PAGES = 604;
-const PAGE_KEY = 'journey-mushaf-page-v1';
 
 function toArabicDigits(n: number): string {
   return String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
@@ -139,6 +146,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
   quranLogs,
   savedQuotes,
   audio,
+  onUpdateProgress,
   onAddQuranLog,
   onDeleteQuranLog,
   onToggleSaveItem,
@@ -146,17 +154,27 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const [tab, setTab] = useState<'read' | 'listen' | 'notes'>('read');
   const [surahs, setSurahs] = useState<SurahMeta[]>([]);
 
-  // ================= READ MODE (604 Mushaf Pages) =================
+  // ================= READ MODE (604 Mushaf Pages — synced separately from Listen!) =================
   const [pageNum, setPageNum] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem(PAGE_KEY));
-      if (saved >= 1 && saved <= TOTAL_MUSHAF_PAGES) return saved;
-    } catch {
-      // Ignore
-    }
-    return 1;
+    const saved = progress.last_page ?? 1;
+    return saved >= 1 && saved <= TOTAL_MUSHAF_PAGES ? saved : 1;
   });
-  const [readLang, setReadLang] = useState<ReadLang>('arabic');
+  const [readLang, setReadLang] = useState<ReadLang>(() => progress.read_lang ?? 'arabic');
+
+  // Keep local state in sync when account switches or cloud progress arrives
+  useEffect(() => {
+    if (progress.last_page && progress.last_page >= 1 && progress.last_page <= TOTAL_MUSHAF_PAGES) {
+      setPageNum(progress.last_page);
+    }
+    if (progress.read_lang) {
+      setReadLang(progress.read_lang);
+    }
+  }, [progress.last_page, progress.read_lang]);
+
+  const changeReadLang = (next: ReadLang) => {
+    setReadLang(next);
+    onUpdateProgress({ read_lang: next });
+  };
   const [pageAyahs, setPageAyahs] = useState<PageAyah[]>([]);
   const [loadingPage, setLoadingPage] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -196,13 +214,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
   }, []);
 
   // Fixed fetch: Al-Quran Cloud `/page/{num}/{edition}` supports ONE edition per call
-  const loadMushafPage = useCallback(async (num: number) => {
+  const loadMushafPage = useCallback(async (num: number, persist = false) => {
     const clamped = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, num));
     setPageNum(clamped);
-    try {
-      localStorage.setItem(PAGE_KEY, String(clamped));
-    } catch {
-      // Ignore
+    if (persist) {
+      onUpdateProgress({ last_page: clamped });
     }
 
     const cached = pageCacheRef.current.get(clamped);
@@ -255,7 +271,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
     } finally {
       setLoadingPage(false);
     }
-  }, []);
+  }, [onUpdateProgress]);
 
   useEffect(() => {
     if (tab === 'read') void loadMushafPage(pageNum);
@@ -268,10 +284,12 @@ export const QuranView: React.FC<QuranViewProps> = ({
         progress.last_surah || 1,
         progress.reciter || 'ar.alafasy',
         meta?.englishName,
-        meta?.name
+        meta?.name,
+        progress.last_ayah || 1,
+        progress.audio_mode || 'ar-en'
       );
     }
-  }, [audio, progress.last_surah, progress.reciter, surahs, tab]);
+  }, [audio, progress.audio_mode, progress.last_ayah, progress.last_surah, progress.reciter, surahs, tab]);
 
   const isRtlReading = readLang === 'arabic' || readLang === 'urdu';
 
@@ -289,6 +307,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
     );
     window.setTimeout(() => setTurnAnim(null), 260);
     setPageNum(clamped);
+    onUpdateProgress({ last_page: clamped });
     if (!isFullscreen) window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -556,7 +575,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 <button
                   key={l.id}
                   type="button"
-                  onClick={() => setReadLang(l.id)}
+                  onClick={() => changeReadLang(l.id)}
                   className="rounded-full border px-2.5 py-1 text-[11.5px] font-semibold"
                   style={
                     readLang === l.id
@@ -676,7 +695,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 <button
                   key={l.id}
                   type="button"
-                  onClick={() => setReadLang(l.id)}
+                  onClick={() => changeReadLang(l.id)}
                   className="min-h-[34px] rounded-full border px-3 text-[12px] font-semibold transition"
                   style={
                     readLang === l.id
@@ -907,7 +926,13 @@ export const QuranView: React.FC<QuranViewProps> = ({
                     key={r.id}
                     type="button"
                     onClick={() =>
-                      void audio.loadSurah(audio.surahNum, r.id, audio.surahName, audio.surahArabic)
+                      void audio.loadSurah(
+                        audio.surahNum,
+                        r.id,
+                        audio.surahName,
+                        audio.surahArabic,
+                        audio.currentAyah?.numberInSurah ?? 1
+                      )
                     }
                     className="rounded-full border px-2.5 py-1 text-[11px] font-semibold"
                     style={

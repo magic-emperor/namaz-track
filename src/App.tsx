@@ -459,6 +459,7 @@ export const App: React.FC = () => {
               quranLogs={deen.quranLogs}
               savedQuotes={deen.savedQuotes}
               audio={quranAudio}
+              onUpdateProgress={(p) => void quran.updateProgress(p)}
               onAddQuranLog={deen.addQuranLog}
               onDeleteQuranLog={deen.deleteQuranLog}
               onToggleSaveItem={handleSaveBookmark}
