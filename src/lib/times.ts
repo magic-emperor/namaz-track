@@ -92,32 +92,96 @@ export function currentHHMM(now: Date = new Date()): string {
 }
 
 /**
- * Fetches accurate daily Salah timings by city from the free Aladhan API.
+ * Fetches accurate daily Salah timings for ANY city or town worldwide.
+ * Uses OpenStreetMap Nominatim geocoding -> Aladhan coordinates (Karachi method 1, best for South Asia),
+ * with fallback to Aladhan timingsByCity if geocoding is unavailable.
  */
 export async function fetchPrayerTimesByCity(
   city: string,
   country: string
 ): Promise<PrayerSchedule> {
-  const qCity = encodeURIComponent(city.trim());
-  const qCountry = encodeURIComponent(country.trim());
-  const url = `https://api.aladhan.com/v1/timingsByCity?city=${qCity}&country=${qCountry}&method=2`;
+  const cleanCity = city.trim();
+  const cleanCountry = country.trim();
+  const cleanTime = (v?: string) => (v ? v.split(' ')[0].slice(0, 5) : '05:00');
+
+  // Step 1: Try exact lat/lon geocoding so even small towns work accurately
+  try {
+    const query = encodeURIComponent(cleanCountry ? `${cleanCity}, ${cleanCountry}` : cleanCity);
+    const geoRes = await fetch(
+      `https://nominatim.openstreetmap.org/search?q=${query}&format=json&limit=1`
+    );
+    if (geoRes.ok) {
+      const geoList = (await geoRes.json()) as Array<{ lat?: string; lon?: string; name?: string }>;
+      const first = geoList[0];
+      if (first?.lat && first?.lon) {
+        const tRes = await fetch(
+          `https://api.aladhan.com/v1/timings?latitude=${first.lat}&longitude=${first.lon}&method=1`
+        );
+        if (tRes.ok) {
+          const json = (await tRes.json()) as { data?: { timings?: Record<string, string> } };
+          const timings = json.data?.timings;
+          if (timings) {
+            return {
+              fajr: cleanTime(timings.Fajr),
+              dhuhr: cleanTime(timings.Dhuhr),
+              asr: cleanTime(timings.Asr),
+              maghrib: cleanTime(timings.Maghrib),
+              isha: cleanTime(timings.Isha),
+              city: cleanCity,
+              country: cleanCountry || null,
+            };
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall through to timingsByCity fallback
+  }
+
+  // Step 2: Direct Aladhan timingsByCity fallback
+  const qCity = encodeURIComponent(cleanCity);
+  const qCountry = encodeURIComponent(cleanCountry || 'India');
+  const url = `https://api.aladhan.com/v1/timingsByCity?city=${qCity}&country=${qCountry}&method=1`;
   const res = await fetch(url);
-  if (!res.ok) throw new Error('Could not fetch prayer times. Check city/country name.');
+  if (!res.ok) throw new Error('Could not find prayer times for that city/town.');
   const json = (await res.json()) as {
     data?: { timings?: Record<string, string> };
   };
   const timings = json.data?.timings;
   if (!timings) throw new Error('Prayer timings not found for that location.');
 
-  const clean = (v?: string) => (v ? v.split(' ')[0].slice(0, 5) : '05:00');
   return {
-    fajr: clean(timings.Fajr),
-    dhuhr: clean(timings.Dhuhr),
-    asr: clean(timings.Asr),
-    maghrib: clean(timings.Maghrib),
-    isha: clean(timings.Isha),
-    city: city.trim(),
-    country: country.trim(),
+    fajr: cleanTime(timings.Fajr),
+    dhuhr: cleanTime(timings.Dhuhr),
+    asr: cleanTime(timings.Asr),
+    maghrib: cleanTime(timings.Maghrib),
+    isha: cleanTime(timings.Isha),
+    city: cleanCity,
+    country: cleanCountry || null,
+  };
+}
+
+export async function fetchPrayerTimesByCoords(
+  lat: number,
+  lon: number
+): Promise<PrayerSchedule> {
+  const cleanTime = (v?: string) => (v ? v.split(' ')[0].slice(0, 5) : '05:00');
+  const res = await fetch(
+    `https://api.aladhan.com/v1/timings?latitude=${lat}&longitude=${lon}&method=1`
+  );
+  if (!res.ok) throw new Error('Could not fetch prayer times for your location.');
+  const json = (await res.json()) as { data?: { timings?: Record<string, string> } };
+  const timings = json.data?.timings;
+  if (!timings) throw new Error('Prayer timings not found.');
+
+  return {
+    fajr: cleanTime(timings.Fajr),
+    dhuhr: cleanTime(timings.Dhuhr),
+    asr: cleanTime(timings.Asr),
+    maghrib: cleanTime(timings.Maghrib),
+    isha: cleanTime(timings.Isha),
+    city: 'Current location',
+    country: null,
   };
 }
 

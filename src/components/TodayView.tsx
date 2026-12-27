@@ -31,6 +31,7 @@ import { getRandomCombinedQuote } from '../lib/deenContent';
 import {
   currentHHMM,
   fetchPrayerTimesByCity,
+  fetchPrayerTimesByCoords,
   format12Hour,
   getPrayerTimeKey,
   type NextPrayerInfo,
@@ -114,8 +115,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [fetchingTimes, setFetchingTimes] = useState(false);
   const [scheduleMsg, setScheduleMsg] = useState<string | null>(null);
 
-  const QUICK_CITIES = ['Mumbai', 'Delhi', 'Hyderabad', 'Bengaluru', 'Kolkata', 'Lucknow'];
-
   const [showPlanForm, setShowPlanForm] = useState(false);
   const [planFilter, setPlanFilter] = useState<'all' | PlanCategory>('all');
   const [showCompletedPlans, setShowCompletedPlans] = useState(false);
@@ -187,13 +186,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
     window.setTimeout(() => setRangeSavedMsg(null), 3000);
   };
 
-  const handleFetchCityTimes = async (cityOverride?: string) => {
-    const targetCity = (cityOverride ?? city).trim();
+  const handleFetchCityTimes = async () => {
+    const targetCity = city.trim();
     if (!targetCity) {
-      setScheduleMsg('Please type your city name (e.g., Mumbai) or tap one below.');
+      setScheduleMsg('Please enter your city or town name first.');
       return;
     }
-    if (cityOverride) setCity(cityOverride);
     setScheduleMsg(null);
     setFetchingTimes(true);
     try {
@@ -206,6 +204,34 @@ export const TodayView: React.FC<TodayViewProps> = ({
     } finally {
       setFetchingTimes(false);
     }
+  };
+
+  const handleFetchByGPS = () => {
+    if (!navigator.geolocation) {
+      setScheduleMsg('Location is not supported in this browser.');
+      return;
+    }
+    setScheduleMsg(null);
+    setFetchingTimes(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const fetched = await fetchPrayerTimesByCoords(pos.coords.latitude, pos.coords.longitude);
+          setDraftSchedule(fetched);
+          setCity('Current location');
+          await onSaveSchedule(fetched);
+          setScheduleMsg('Updated 12-hour times from your GPS location.');
+        } catch (e) {
+          setScheduleMsg(e instanceof Error ? e.message : 'Could not fetch prayer times.');
+        } finally {
+          setFetchingTimes(false);
+        }
+      },
+      () => {
+        setFetchingTimes(false);
+        setScheduleMsg('Location permission denied. Type your city/town name instead.');
+      }
+    );
   };
 
   const handlePlanSubmit = async (e: React.FormEvent) => {
@@ -393,7 +419,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
             className="mt-3.5 space-y-3 border-t pt-3.5 text-[13px]"
             style={{ borderColor: 'var(--night-border)' }}
           >
-            {/* Quick-pick Indian cities + auto-fetch button */}
+            {/* Free-text city/town lookup + GPS (no preset recommendations) */}
             <div className="space-y-2">
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -402,7 +428,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     setCity(e.target.value);
                     if (scheduleMsg) setScheduleMsg(null);
                   }}
-                  placeholder="City (e.g. Mumbai)"
+                  placeholder="City or town name"
                   className="rounded-[12px] border px-3 py-2 text-[13px] placeholder:opacity-65"
                   style={{
                     borderColor: 'var(--night-border)',
@@ -423,39 +449,37 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 />
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {QUICK_CITIES.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    disabled={fetchingTimes}
-                    onClick={() => void handleFetchCityTimes(c)}
-                    className="rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition hover:opacity-90"
-                    style={{
-                      borderColor: city.toLowerCase() === c.toLowerCase() ? 'var(--gold)' : 'var(--night-border)',
-                      color: city.toLowerCase() === c.toLowerCase() ? '#0F1612' : 'var(--night-text)',
-                      backgroundColor:
-                        city.toLowerCase() === c.toLowerCase() ? 'var(--gold)' : 'rgba(255,255,255,0.04)',
-                    }}
-                  >
-                    {c}
-                  </button>
-                ))}
+              <div className="grid grid-cols-[1fr_auto] gap-2">
+                <button
+                  type="button"
+                  disabled={fetchingTimes}
+                  onClick={() => void handleFetchCityTimes()}
+                  className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-[12px] px-3 font-semibold text-[13px] transition hover:opacity-92 disabled:opacity-60"
+                  style={{ backgroundColor: 'var(--gold)', color: '#0F1612' }}
+                >
+                  <MapPin className="h-3.5 w-3.5" />
+                  {fetchingTimes ? 'Fetching…' : 'Auto-fill times'}
+                </button>
+                <button
+                  type="button"
+                  disabled={fetchingTimes}
+                  onClick={handleFetchByGPS}
+                  className="min-h-[42px] rounded-[12px] border px-3 font-semibold text-[12.5px] disabled:opacity-60"
+                  style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
+                >
+                  Use GPS
+                </button>
               </div>
 
-              <button
-                type="button"
-                disabled={fetchingTimes}
-                onClick={() => void handleFetchCityTimes()}
-                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-[12px] font-semibold text-[13px] transition hover:opacity-92 disabled:opacity-60"
-                style={{
-                  backgroundColor: 'var(--gold)',
-                  color: '#0F1612',
-                }}
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                {fetchingTimes ? 'Fetching times…' : 'Auto-fill prayer times by city'}
-              </button>
+              {scheduleMsg && (
+                <p
+                  role="status"
+                  className="rounded-[10px] bg-white/10 px-3 py-2 text-[12px]"
+                  style={{ color: 'var(--gold)' }}
+                >
+                  {scheduleMsg}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2.5">
@@ -474,12 +498,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 );
               })}
             </div>
-
-            {scheduleMsg && (
-              <p className="text-[12px]" style={{ color: 'var(--gold)' }}>
-                {scheduleMsg}
-              </p>
-            )}
 
             <button
               type="button"
