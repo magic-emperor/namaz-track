@@ -1,7 +1,7 @@
 {
   "name": "my-journey-to-allah",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.4.3",
   "description": "A serene, offline-ready Islamic daily Salah, Tahajjud, Sadqah & reflection tracker built with React, TypeScript, Tailwind CSS, and Supabase.",
   "type": "module",
   "scripts": {

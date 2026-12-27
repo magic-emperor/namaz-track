@@ -197,12 +197,19 @@ export function SiteFooter() {
 
       {/* Bottom credits strip */}
       <div className={styles.bottom}>
-        <p className={styles.duaNote}>
-          If this space brings you peace, please remember us in your duas.{' '}
-          <span className={styles.duaArabic} lang="ar">
-            جَزَاكَ اللَّهُ خَيْرًا
-          </span>
-        </p>
+        <div className={styles.duaBlock}>
+          <p className={styles.duaNote}>
+            If this space brings you peace, please remember us in your duas.{' '}
+            <span className={styles.duaArabic} lang="ar">
+              جَزَاكَ اللَّهُ خَيْرًا
+            </span>
+          </p>
+          <p className={styles.duaPersonal}>
+            Please remember <strong>Faizan</strong> and <strong>Mehnaz</strong> in your duas — we
+            are going through difficult times, so kindly pray that Allah grants us ease, patience,
+            and relief from every hardship.
+          </p>
+        </div>
 
         <div className={styles.creditLine}>
           Designed and Developed by{' '}
@@ -251,7 +258,7 @@ export function SiteFooter() {
         </div>
 
         <div className={styles.metaRow}>
-          <span className={styles.copyright}>© {year} My Journey to Allah</span>
+          <span className={styles.copyright}>© {year} My Journey to Allah · v1.4.3</span>
           <span className={styles.motto}>Consistency over perfection.</span>
         </div>
       </div>
