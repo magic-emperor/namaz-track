@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { rememberAccount } from '../lib/profiles';
 
 const DEMO_ACTIVE_KEY = 'journey-demo-active';
 
@@ -27,12 +28,18 @@ export function useAuth() {
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
       setSession(data.session);
+      if (data.session?.user?.email) {
+        rememberAccount(data.session.user.email);
+      }
       setLoading(false);
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!mounted) return;
       setSession(nextSession);
+      if (nextSession?.user?.email) {
+        rememberAccount(nextSession.user.email);
+      }
       setLoading(false);
     });
 

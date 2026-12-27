@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ChevronRight, Loader2, Lock } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Loader2, X } from 'lucide-react';
 import {
-  QUICK_PROFILES,
-  getSavedProfileEmail,
-  saveProfileEmail,
-  type QuickProfile,
+  forgetAccount,
+  loadSavedAccounts,
+  rememberAccount,
+  type SavedAccount,
 } from '../lib/profiles';
 
 interface AuthViewProps {
@@ -13,42 +13,49 @@ interface AuthViewProps {
   onEnterDemo: () => void;
 }
 
-type Selection = QuickProfile | 'other' | null;
-
 export const AuthView: React.FC<AuthViewProps> = ({
   isSupabaseConfigured,
   onSignIn,
   onEnterDemo,
 }) => {
-  const [selected, setSelected] = useState<Selection>(null);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => loadSavedAccounts());
+  const [selected, setSelected] = useState<SavedAccount | null>(null);
+  const [showEmailForm, setShowEmailForm] = useState<boolean>(() => loadSavedAccounts().length === 0);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [editingEmail, setEditingEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const pickProfile = (profile: QuickProfile) => {
-    const knownEmail = getSavedProfileEmail(profile.id);
-    setSelected(profile);
-    setEmail(knownEmail);
-    setEditingEmail(!knownEmail);
+  const pickAccount = (account: SavedAccount) => {
+    setSelected(account);
+    setEmail(account.email);
     setPassword('');
     setError(null);
+    setShowEmailForm(false);
   };
 
-  const pickOther = () => {
-    setSelected('other');
+  const openAnotherAccount = () => {
+    setSelected(null);
     setEmail('');
-    setEditingEmail(true);
     setPassword('');
     setError(null);
+    setShowEmailForm(true);
   };
 
-  const goBack = () => {
+  const handleForget = (e: React.MouseEvent, targetEmail: string) => {
+    e.stopPropagation();
+    const next = forgetAccount(targetEmail);
+    setSavedAccounts(next);
+    if (next.length === 0) {
+      setShowEmailForm(true);
+    }
+  };
+
+  const goBackToList = () => {
     setSelected(null);
     setPassword('');
     setError(null);
-    setEditingEmail(false);
+    setShowEmailForm(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -63,17 +70,18 @@ export const AuthView: React.FC<AuthViewProps> = ({
       return;
     }
 
-    if (selected && selected !== 'other') {
-      saveProfileEmail(selected.id, email);
-    }
+    setSavedAccounts(rememberAccount(email, selected?.name));
   };
 
-  const activeProfile = selected && selected !== 'other' ? selected : null;
+  const showSavedPicker = isSupabaseConfigured && !selected && !showEmailForm && savedAccounts.length > 0;
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[430px] flex-col justify-center px-5 py-10">
-      <div className="mb-8">
-        <h1 className="font-display text-[32px] leading-tight text-[var(--text)]">
+      <div className="mb-8 text-center">
+        <div aria-hidden="true" className="mb-3 text-[40px] leading-none">
+          🌙
+        </div>
+        <h1 className="font-display text-[30px] leading-tight text-[var(--text)]">
           My Journey to Allah
         </h1>
         <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
@@ -92,116 +100,82 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onEnterDemo}
-            className="min-h-[50px] w-full rounded-[14px] font-semibold text-[15px] transition hover:opacity-95"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-          >
+          <button type="button" onClick={onEnterDemo} className="btn-primary w-full">
             Open preview
           </button>
           <p className="text-center text-[13px] text-[var(--text-muted)]">
             Uses sample data saved only in this browser.
           </p>
         </div>
-      ) : selected === null ? (
+      ) : showSavedPicker ? (
         <div className="space-y-3">
-          <p className="text-[13px] font-semibold text-[var(--text-muted)]">
-            Select your profile
-          </p>
-
           <div className="space-y-2.5">
-            {QUICK_PROFILES.map((profile) => (
-              <button
-                key={profile.id}
-                type="button"
-                onClick={() => pickProfile(profile)}
-                className="card flex w-full items-center justify-between px-4 py-4 text-left transition hover:border-[var(--accent)]"
+            {savedAccounts.map((account) => (
+              <div
+                key={account.email}
+                role="button"
+                tabIndex={0}
+                onClick={() => pickAccount(account)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    pickAccount(account);
+                  }
+                }}
+                className="card flex min-h-[58px] w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:border-[var(--accent)]"
               >
-                <div className="flex items-center gap-3.5">
-                  <span
-                    className="flex h-11 w-11 items-center justify-center rounded-[14px] font-display text-[22px]"
-                    style={{
-                      backgroundColor: 'var(--accent-soft)',
-                      color: 'var(--accent)',
-                    }}
+                <span className="font-display text-[21px] leading-tight text-[var(--text)]">
+                  {account.name}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`Remove ${account.name} from this device`}
+                    onClick={(e) => handleForget(e, account.email)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
                   >
-                    {profile.initial}
-                  </span>
-                  <div>
-                    <div className="font-display text-[20px] leading-tight text-[var(--text)]">
-                      {profile.name}
-                    </div>
-                    <div className="text-[12px] text-[var(--text-muted)]">
-                      Private account · password protected
-                    </div>
-                  </div>
+                    <X className="h-4 w-4" />
+                  </button>
+                  <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
                 </div>
-                <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
-              </button>
+              </div>
             ))}
           </div>
 
           <button
             type="button"
-            onClick={pickOther}
-            className="mt-2 w-full rounded-[14px] py-2.5 text-center text-[13px] font-semibold text-[var(--text-muted)] transition hover:text-[var(--text)]"
+            onClick={openAnotherAccount}
+            className="btn-outline w-full text-[14px]"
           >
-            Use another email
+            Use another account
           </button>
 
-          <p className="flex items-center justify-center gap-1.5 pt-2 text-[12px] text-[var(--text-muted)]">
-            <Lock className="h-3.5 w-3.5" />
-            Protected by Supabase Auth & Row Level Security
+          <p className="pt-2 text-center text-[13px] text-[var(--text-muted)]">
+            Your record is shown only to you in the app.
           </p>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-3.5">
-          <button
-            type="button"
-            onClick={goBack}
-            className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-muted)] transition hover:text-[var(--text)]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Switch profile
-          </button>
-
-          {activeProfile && (
-            <div className="card flex items-center justify-between gap-3 px-4 py-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <span
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] font-display text-[20px]"
-                  style={{
-                    backgroundColor: 'var(--accent-soft)',
-                    color: 'var(--accent)',
-                  }}
-                >
-                  {activeProfile.initial}
-                </span>
-                <div className="min-w-0">
-                  <div className="font-display text-[19px] leading-tight text-[var(--text)]">
-                    {activeProfile.name}
-                  </div>
-                  {email && !editingEmail && (
-                    <div className="truncate text-[12px] text-[var(--text-muted)]">{email}</div>
-                  )}
-                </div>
-              </div>
-              {email && !editingEmail && (
-                <button
-                  type="button"
-                  onClick={() => setEditingEmail(true)}
-                  className="shrink-0 text-[12px] font-semibold text-[var(--accent)] hover:underline"
-                >
-                  Change
-                </button>
-              )}
-            </div>
+          {savedAccounts.length > 0 && (
+            <button
+              type="button"
+              onClick={goBackToList}
+              className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-muted)] transition hover:text-[var(--text)]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Saved accounts
+            </button>
           )}
 
-          {editingEmail && (
+          {selected ? (
+            <div className="card px-4 py-3.5">
+              <div className="font-display text-[21px] leading-tight text-[var(--text)]">
+                {selected.name}
+              </div>
+            </div>
+          ) : (
             <label className="block">
-              <span className="font-semibold text-[14px] text-[var(--text)]">Email</span>
+              <span className="font-semibold text-[15px] text-[var(--text)]">Email</span>
               <input
                 type="email"
                 autoComplete="username"
@@ -215,11 +189,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
           )}
 
           <label className="block">
-            <span className="font-semibold text-[14px] text-[var(--text)]">Password</span>
+            <span className="font-semibold text-[15px] text-[var(--text)]">Password</span>
             <input
               type="password"
               autoComplete="current-password"
-              autoFocus={!editingEmail}
+              autoFocus={Boolean(selected)}
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -241,20 +215,23 @@ export const AuthView: React.FC<AuthViewProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[14px] font-semibold text-[15px] transition disabled:opacity-60"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            className="btn-primary flex w-full items-center justify-center gap-2"
           >
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Signing in…
               </>
-            ) : activeProfile ? (
-              `Continue as ${activeProfile.name}`
+            ) : selected ? (
+              `Continue as ${selected.name}`
             ) : (
               'Sign in'
             )}
           </button>
+
+          <p className="pt-2 text-center text-[13px] text-[var(--text-muted)]">
+            Stays signed in on this device until you sign out.
+          </p>
         </form>
       )}
     </div>
