@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, ChevronRight, HandHeart, HardDrive, Quote, Settings, Sparkles } from 'lucide-react';
+import { Bell, ChevronRight, CircleDot, HandHeart, HardDrive, Quote, Settings, Sparkles } from 'lucide-react';
 import type { TabId } from '../types';
 import { formatBytes } from '../lib/media';
 import { canUseBrowserNotifications, requestNotificationPermission } from '../lib/times';
@@ -92,18 +92,35 @@ export const MoreView: React.FC<MoreViewProps> = ({
               <Quote className="h-5 w-5" />
             </span>
             <div>
-              <div className="flex items-center gap-2 font-display text-[19px] leading-tight text-[var(--text)]">
-                <span>Quotes &amp; verses</span>
+              <div className="font-display text-[19px] leading-tight text-[var(--text)]">
+                <span>Quran Quotes</span>
                 {unreadQuotes > 0 && (
                   <span
-                    className="rounded-full px-2 py-0.5 font-sans text-[10px] font-bold"
+                    className="ml-2 rounded-full px-2 py-0.5 font-sans text-[10px] font-bold"
                     style={{ backgroundColor: 'var(--gold)', color: '#0F1612' }}
                   >
                     {unreadQuotes} new
                   </span>
                 )}
               </div>
-              <div className="text-[12px] text-[var(--text-muted)]">54+ reminders, shared &amp; saved</div>
+              <div className="text-[12px] text-[var(--text-muted)]">54+ favorite ayahs &amp; reminders</div>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('tasbih')}
+          className="flex min-h-[64px] w-full items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--accent-soft)]/50"
+        >
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--gold-soft)] text-[var(--gold)]">
+              <CircleDot className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="font-display text-[19px] leading-tight text-[var(--text)]">Tasbih</div>
+              <div className="text-[12px] text-[var(--text-muted)]">Digital dhikr counter with vibration</div>
             </div>
           </div>
           <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />

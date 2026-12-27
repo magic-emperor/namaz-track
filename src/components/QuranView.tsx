@@ -346,22 +346,35 @@ export const QuranView: React.FC<QuranViewProps> = ({
               {openSurah.revelationType}
             </p>
 
-            {/* Reciter selector */}
-            <div className="mt-3 flex items-center justify-center gap-2">
-              <Volume2 className="h-4 w-4" style={{ color: 'var(--gold)' }} />
-              <select
-                value={progress.reciter}
-                onChange={(e) => void loadSurahContent(openSurah, e.target.value)}
-                aria-label="Choose reciter"
-                className="rounded-[10px] border bg-transparent px-2.5 py-1 text-[12px]"
-                style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
-              >
-                {RECITERS.map((r) => (
-                  <option key={r.id} value={r.id} className="text-black">
+            {/* Reciter pill selector (no ugly default dropdown) */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+              <Volume2 className="h-3.5 w-3.5 mr-0.5" style={{ color: 'var(--gold)' }} />
+              {RECITERS.map((r) => {
+                const active = progress.reciter === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => void loadSurahContent(openSurah, r.id)}
+                    className="rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition"
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--night-active-bg)',
+                            borderColor: 'var(--night-active-bg)',
+                            color: 'var(--night-active-text)',
+                          }
+                        : {
+                            backgroundColor: 'transparent',
+                            borderColor: 'var(--night-border)',
+                            color: 'var(--night-text)',
+                          }
+                    }
+                  >
                     {r.label}
-                  </option>
-                ))}
-              </select>
+                  </button>
+                );
+              })}
             </div>
           </section>
 

@@ -659,26 +659,46 @@ export const TodayView: React.FC<TodayViewProps> = ({
               placeholder="e.g., Duha prayer, Read 2 pages, Finish task…"
               className="field text-[14px]"
             />
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={planCategory}
-                onChange={(e) => setPlanCategory(e.target.value as PlanCategory)}
-                className="field text-[13px]"
-              >
-                {Object.entries(PLAN_CATEGORY_LABEL).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(Object.entries(PLAN_CATEGORY_LABEL) as Array<[PlanCategory, string]>).map(([k, v]) => {
+                const active = planCategory === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setPlanCategory(k)}
+                    className="min-h-[36px] rounded-[10px] border px-1.5 text-[11.5px] font-semibold transition"
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--accent)',
+                            borderColor: 'var(--accent)',
+                            color: 'var(--accent-contrast)',
+                          }
+                        : {
+                            backgroundColor: 'var(--surface)',
+                            borderColor: 'var(--border)',
+                            color: 'var(--text-muted)',
+                          }
+                    }
+                  >
+                    {k === 'prayer' ? 'Prayer' : v}
+                  </button>
+                );
+              })}
+            </div>
+            <label className="block">
+              <span className="text-[12px] text-[var(--text-muted)]">
+                Time (12-hour format{planTime ? `: ${format12Hour(planTime)}` : ''})
+              </span>
               <input
                 type="time"
                 value={planTime}
                 onChange={(e) => setPlanTime(e.target.value)}
                 aria-label="Alarm time"
-                className="field text-[13px]"
+                className="field mt-1 text-[14px]"
               />
-            </div>
+            </label>
             <label className="flex items-center justify-between text-[13px] text-[var(--text-muted)]">
               <span>
                 Ring alarm{planTime ? ` at ${format12Hour(planTime)}` : ' (pick a time)'}

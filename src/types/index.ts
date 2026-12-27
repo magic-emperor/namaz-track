@@ -87,6 +87,7 @@ export type TabId =
   | 'reflect'
   | 'sadqah'
   | 'quotes'
+  | 'tasbih'
   | 'settings';
 
 export type DeenSubTab = 'quran' | 'quotes' | 'discuss';

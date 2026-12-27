@@ -21,6 +21,7 @@ import { MoreView } from './components/MoreView';
 import { ReflectView } from './components/ReflectView';
 import { SadqahView } from './components/SadqahView';
 import { QuotesView } from './components/QuotesView';
+import { TasbihView } from './components/TasbihView';
 import { SettingsView } from './components/SettingsView';
 
 export const App: React.FC = () => {
@@ -321,6 +322,8 @@ export const App: React.FC = () => {
               onAddSharedQuote={chat.addSharedQuote}
             />
           )}
+
+          {activeTab === 'tasbih' && <TasbihView onBack={() => navigate('more')} />}
 
           {activeTab === 'settings' && (
             <SettingsView

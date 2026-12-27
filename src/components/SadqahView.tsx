@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import {
-  CURRENCY_OPTIONS,
   type Payment,
   type SadqahSummary,
   type ThemePreference,
@@ -9,6 +8,7 @@ import {
 } from '../types';
 import { formatMoney } from '../lib/calculations';
 import { formatDate } from '../lib/dates';
+import { DatePickerField } from './DatePickerField';
 
 interface SadqahViewProps {
   today: string;
@@ -175,7 +175,7 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
             onSubmit={handleCustomSubmit}
             className="mb-3 space-y-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3"
           >
-            <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-2.5">
               <input
                 type="number"
                 min={1}
@@ -183,17 +183,10 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
                 required
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
-                placeholder={`Amount (${sym.trim()})`}
+                placeholder="Amount (₹)"
                 className="field text-[14px] tabular-nums"
               />
-              <input
-                type="date"
-                max={today}
-                required
-                value={paidOn}
-                onChange={(e) => setPaidOn(e.target.value)}
-                className="field text-[13px]"
-              />
+              <DatePickerField value={paidOn} max={today} onChange={setPaidOn} />
             </div>
             <input
               type="text"
@@ -265,7 +258,7 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
         </div>
 
         <div className="flex items-center justify-between gap-3 py-1">
-          <span className="text-[15px] text-[var(--text)]">Amount and currency</span>
+          <span className="text-[15px] text-[var(--text)]">Amount per missed night (₹)</span>
           <button
             type="button"
             onClick={() => {
@@ -279,50 +272,37 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
         </div>
 
         {showRateEditor && (
-          <div className="space-y-2 rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3">
-            <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3">
+            <div className="flex gap-2">
               <input
                 type="number"
                 min={0}
                 step={1}
                 value={rateDraft}
                 onChange={(e) => setRateDraft(e.target.value)}
-                className="field text-[14px] tabular-nums"
-                aria-label="Sadqah amount per night"
+                className="field flex-1 text-[14px] tabular-nums"
+                aria-label="Sadqah amount per night in rupees"
               />
-              <select
-                value={settings.currency_code}
-                onChange={(e) => {
-                  const found = CURRENCY_OPTIONS.find((c) => c.code === e.target.value);
-                  if (found) {
-                    void onUpdateSettings({
-                      currency_code: found.code,
-                      currency_symbol: found.symbol,
-                    });
-                  }
+              <button
+                type="button"
+                onClick={async () => {
+                  const parsed = Math.max(0, Math.floor(Number(rateDraft)));
+                  if (!Number.isFinite(parsed)) return;
+                  await onUpdateSettings({
+                    sadqah_rate: parsed,
+                    currency_code: 'INR',
+                    currency_symbol: '₹',
+                  });
+                  setShowRateEditor(false);
                 }}
-                className="field text-[14px]"
-                aria-label="Currency"
+                className="btn-primary px-4 text-[14px]"
               >
-                {CURRENCY_OPTIONS.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} ({c.symbol.trim()})
-                  </option>
-                ))}
-              </select>
+                Save
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={async () => {
-                const parsed = Math.max(0, Math.floor(Number(rateDraft)));
-                if (!Number.isFinite(parsed)) return;
-                await onUpdateSettings({ sadqah_rate: parsed });
-                setShowRateEditor(false);
-              }}
-              className="btn-primary w-full text-[14px]"
-            >
-              Save amount
-            </button>
+            <p className="text-[12px] text-[var(--text-muted)]">
+              Amount per missed Tahajjud night in Indian Rupees (₹ INR).
+            </p>
           </div>
         )}
 
@@ -357,18 +337,12 @@ export const SadqahView: React.FC<SadqahViewProps> = ({
               />
             </label>
 
-            <label className="block text-[13px]">
-              <span className="font-semibold text-[var(--text)]">Counting start date</span>
-              <input
-                type="date"
-                max={today}
-                value={settings.start_date}
-                onChange={(e) => {
-                  if (e.target.value) void onUpdateSettings({ start_date: e.target.value });
-                }}
-                className="field mt-1 text-[14px]"
-              />
-            </label>
+            <DatePickerField
+              label="Counting start date"
+              value={settings.start_date}
+              max={today}
+              onChange={(iso) => void onUpdateSettings({ start_date: iso })}
+            />
 
             {userEmail && !demoMode && (
               <div className="text-[13px] text-[var(--text-muted)]">

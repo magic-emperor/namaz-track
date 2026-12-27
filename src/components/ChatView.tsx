@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Download,
   HelpCircle,
   Image as ImageIcon,
   Loader2,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { ChatKind, ChatMessage } from '../types';
 import { formatBytes } from '../lib/media';
+import { VoiceNotePlayer } from './VoiceNotePlayer';
 
 interface ChatViewProps {
   currentUserId?: string;
@@ -55,6 +57,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [text, setText] = useState('');
   const [isQuestionMode, setIsQuestionMode] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   // Voice recording state
   const [recording, setRecording] = useState(false);
@@ -167,20 +170,61 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
+  const filterHint =
+    filter === 'questions'
+      ? 'Showing only Deen questions asked between you both.'
+      : filter === 'media'
+      ? 'Showing only photos, videos, and voice notes.'
+      : 'Everything you both share goes directly to each other.';
+
   return (
     <div className="flex flex-col px-5 pt-2 pb-4 min-h-[calc(100dvh-146px)]">
-      {/* Header */}
-      <div className="flex items-start justify-between mb-2.5">
-        <div>
-          <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Chat</h1>
-          <span className="text-[13px] text-[var(--text-muted)]">
-            Private space · messages, photos, videos &amp; voice
-          </span>
+      {/* Fullscreen Photo Lightbox */}
+      {lightboxUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-4"
+        >
+          <div className="mb-3 flex w-full max-w-[430px] items-center justify-end gap-2">
+            <a
+              href={lightboxUrl}
+              download="shared-photo"
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-white/25"
+            >
+              <Download className="h-4 w-4" />
+              Save
+            </a>
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              aria-label="Close photo"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <img
+            src={lightboxUrl}
+            alt="Full size preview"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[82dvh] max-w-full rounded-[16px] object-contain"
+          />
         </div>
+      )}
+
+      {/* Header */}
+      <div className="mb-2.5">
+        <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Chat</h1>
+        <span className="text-[13px] text-[var(--text-muted)]">
+          Private chat · Faizan &amp; Mehnaz
+        </span>
       </div>
 
-      {/* Filter Pills */}
-      <div className="flex gap-1.5 mb-3">
+      {/* Filter Pills + Clear Explanation */}
+      <div className="mb-1.5 flex gap-1.5">
         {(
           [
             { id: 'all', label: 'All' },
@@ -214,13 +258,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
           );
         })}
       </div>
+      <p className="mb-3 text-[12px] text-[var(--text-muted)]">{filterHint}</p>
 
       {/* Messages List */}
-      <div className="flex-1 space-y-2.5 overflow-y-auto pb-4">
+      <div className="flex-1 space-y-3 overflow-y-auto pb-4">
         {visibleMessages.length === 0 ? (
           <div className="card p-6 text-center text-[14px] text-[var(--text-muted)]">
-            No messages here yet. Start a conversation, ask a question about Deen, or send a voice
-            note!
+            {filter === 'questions'
+              ? 'No Deen questions asked yet. Tap "Ask a Question" below to send one.'
+              : filter === 'media'
+              ? 'No photos, videos, or voice notes shared yet.'
+              : 'No messages yet. Say Assalamu Alaikum, ask a question, or send a voice note.'}
           </div>
         ) : (
           visibleMessages.map((msg) => {
@@ -235,14 +283,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
               >
                 <div
-                  className="max-w-[85%] rounded-[18px] px-3.5 py-2.5 text-[14px] leading-relaxed"
+                  className="max-w-[88%] rounded-[20px] px-3 py-2.5 text-[14px] leading-relaxed"
                   style={
-                    msg.kind === 'question' && !isMine
-                      ? {
-                          backgroundColor: 'var(--gold-soft)',
-                          border: '1px solid var(--gold)',
-                          color: 'var(--text)',
-                        }
+                    msg.kind === 'question'
+                      ? isMine
+                        ? {
+                            backgroundColor: 'var(--night)',
+                            border: '1px solid var(--gold)',
+                            color: 'var(--night-text)',
+                          }
+                        : {
+                            backgroundColor: 'var(--gold-soft)',
+                            border: '1px solid var(--gold)',
+                            color: 'var(--text)',
+                          }
                       : isMine
                       ? {
                           backgroundColor: 'var(--accent)',
@@ -255,11 +309,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         }
                   }
                 >
-                  <div className="mb-1 flex items-center justify-between gap-3">
-                    <span className="text-[11px] font-semibold opacity-80">
-                      {msg.sender_name}
-                      {msg.kind === 'question' ? ' · Question' : ''}
-                    </span>
+                  <div className="mb-1.5 flex items-center justify-between gap-3 px-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold opacity-85">
+                        {msg.sender_name}
+                      </span>
+                      {msg.kind === 'question' && (
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                          style={{ backgroundColor: 'var(--gold)', color: '#0F1612' }}
+                        >
+                          Question
+                        </span>
+                      )}
+                    </div>
                     {isMine && (
                       <button
                         type="button"
@@ -267,65 +330,107 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         onClick={() => {
                           if (window.confirm('Delete this message?')) void onDeleteMessage(msg);
                         }}
-                        className="opacity-65 hover:opacity-100"
+                        className="opacity-65 transition hover:opacity-100"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
                     )}
                   </div>
 
+                  {/* Photo Card */}
                   {msg.kind === 'photo' && (
-                    <div className="mb-1.5 overflow-hidden rounded-[12px]">
+                    <div className="mb-1.5 overflow-hidden rounded-[14px] bg-black/15">
                       {url ? (
-                        <a href={url} target="_blank" rel="noreferrer">
-                          <img
-                            src={url}
-                            alt={msg.body || 'Shared photo'}
-                            className="max-h-[260px] w-full rounded-[12px] object-cover"
-                          />
-                        </a>
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setLightboxUrl(url)}
+                            className="block w-full"
+                            aria-label="View photo full screen"
+                          >
+                            <img
+                              src={url}
+                              alt={msg.body || 'Shared photo'}
+                              className="max-h-[280px] w-full object-cover"
+                            />
+                          </button>
+                          <div className="flex items-center justify-between bg-black/45 px-2.5 py-1.5 text-[11px] text-white backdrop-blur-sm">
+                            <span className="tabular-nums">
+                              Photo{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
+                            </span>
+                            <a
+                              href={url}
+                              download="shared-photo"
+                              className="inline-flex items-center gap-1 font-semibold hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              Save
+                            </a>
+                          </div>
+                        </div>
                       ) : (
-                        <div className="py-6 px-4 text-center text-[12px] opacity-75">
+                        <div className="px-6 py-8 text-center text-[12px] opacity-75">
                           Loading photo…
                         </div>
                       )}
                     </div>
                   )}
 
+                  {/* Video Card */}
                   {msg.kind === 'video' && (
-                    <div className="mb-1.5 overflow-hidden rounded-[12px]">
+                    <div className="mb-1.5 overflow-hidden rounded-[14px] border border-black/15 bg-black">
                       {url ? (
-                        <video
-                          src={url}
-                          controls
-                          playsInline
-                          className="max-h-[260px] w-full rounded-[12px] bg-black"
-                        />
+                        <>
+                          <video
+                            src={url}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="max-h-[280px] w-full bg-black"
+                          />
+                          <div className="flex items-center justify-between bg-[var(--night)] px-3 py-1.5 text-[11px] text-[var(--night-text)]">
+                            <span className="tabular-nums">
+                              Video{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
+                            </span>
+                            <a
+                              href={url}
+                              download="shared-video"
+                              className="inline-flex items-center gap-1 font-semibold text-[var(--gold)] hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              Save
+                            </a>
+                          </div>
+                        </>
                       ) : (
-                        <div className="py-6 px-4 text-center text-[12px] opacity-75">
+                        <div className="px-6 py-8 text-center text-[12px] text-white/75">
                           Loading video…
                         </div>
                       )}
                     </div>
                   )}
 
+                  {/* Custom Voice Note Player */}
                   {msg.kind === 'voice' && (
-                    <div className="my-1 min-w-[210px]">
+                    <div className="my-0.5">
                       {url ? (
-                        <audio src={url} controls className="h-9 w-full" />
+                        <VoiceNotePlayer
+                          src={url}
+                          durationSec={msg.duration_sec}
+                          fileSize={msg.media_size}
+                          isMine={isMine}
+                        />
                       ) : (
-                        <div className="text-[12px] opacity-75">Loading voice note…</div>
-                      )}
-                      {msg.duration_sec ? (
-                        <div className="mt-0.5 text-[11px] opacity-75">
-                          Voice note · {msg.duration_sec}s
-                          {msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
+                        <div className="px-3 py-2 text-[12px] opacity-75">
+                          Loading voice note…
                         </div>
-                      ) : null}
+                      )}
                     </div>
                   )}
 
-                  {msg.body && <p className="whitespace-pre-wrap break-words">{msg.body}</p>}
+                  {msg.body && (
+                    <p className="mt-1 whitespace-pre-wrap break-words px-0.5">{msg.body}</p>
+                  )}
                 </div>
                 <span className="mt-0.5 px-1 text-[11px] text-[var(--text-muted)]">
                   {formatMsgTime(msg.created_at)}
@@ -354,30 +459,31 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {uploading && (
         <div className="mb-2 flex items-center gap-2 rounded-[12px] bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent)]">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Uploading securely to private storage…
+          Uploading securely…
         </div>
       )}
 
       {/* Composer */}
-      <div className="sticky bottom-[68px] rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-2.5">
+      <div className="sticky bottom-[68px] rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-3">
         {recording ? (
-          <div className="flex items-center justify-between gap-2 px-1 py-1">
+          <div className="flex items-center justify-between gap-2 py-1">
             <button
               type="button"
               onClick={() => stopVoiceRecord(true)}
-              className="rounded-[12px] px-3 py-2 text-[13px] font-semibold"
+              className="rounded-[12px] px-3.5 py-2 text-[13px] font-semibold"
               style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
             >
               Cancel
             </button>
             <div className="flex items-center gap-2 font-semibold tabular-nums text-[14px] text-[var(--text)]">
               <span className="h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse" />
-              Recording {recordSec}s
+              Recording {Math.floor(recordSec / 60)}:
+              {String(recordSec % 60).padStart(2, '0')}
             </div>
             <button
               type="button"
               onClick={() => stopVoiceRecord(false)}
-              className="btn-primary flex min-h-[40px] items-center gap-1 px-3.5 text-[13px]"
+              className="btn-primary flex min-h-[40px] items-center gap-1.5 px-3.5 text-[13px]"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
               Send
@@ -385,7 +491,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         ) : (
           <form onSubmit={handleSend} className="space-y-2">
-            {/* Hidden file pickers */}
             <input
               ref={photoInputRef}
               type="file"
@@ -401,15 +506,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onChange={(e) => void handleFilePick(e, 'video')}
             />
 
-            <div className="flex items-center justify-between gap-1">
-              <div className="flex items-center gap-1">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => photoInputRef.current?.click()}
                   disabled={uploading}
                   title="Send photo (max 5 MB, auto-compressed)"
                   aria-label="Send photo"
-                  className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  className="flex h-9 w-9 items-center justify-center rounded-[12px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                 >
                   <ImageIcon className="h-4 w-4" />
                 </button>
@@ -419,7 +524,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   disabled={uploading}
                   title="Send video (max 15 MB)"
                   aria-label="Send video"
-                  className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  className="flex h-9 w-9 items-center justify-center rounded-[12px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                 >
                   <Video className="h-4 w-4" />
                 </button>
@@ -429,7 +534,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   disabled={uploading}
                   title="Record voice note (max 5 MB)"
                   aria-label="Record voice note"
-                  className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  className="flex h-9 w-9 items-center justify-center rounded-[12px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                 >
                   <Mic className="h-4 w-4" />
                 </button>
@@ -438,7 +543,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsQuestionMode((v) => !v)}
-                className="flex h-9 items-center gap-1 rounded-[10px] border px-2.5 text-[12px] font-semibold transition"
+                className="flex h-9 items-center gap-1.5 rounded-[12px] border px-3 text-[12px] font-semibold transition"
                 style={
                   isQuestionMode
                     ? {
@@ -453,15 +558,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 }
               >
                 <HelpCircle className="h-3.5 w-3.5" />
-                {isQuestionMode ? 'Question' : 'Ask Q'}
+                Ask a Question
               </button>
             </div>
+
+            {isQuestionMode && (
+              <p className="text-[11px] text-[var(--gold)] px-0.5">
+                Highlighted &amp; sent directly to the other person under Questions.
+              </p>
+            )}
 
             <div className="flex gap-2">
               <input
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={isQuestionMode ? 'Ask a question about Deen…' : 'Message…'}
+                placeholder={
+                  isQuestionMode ? 'Ask your Deen question here…' : 'Write a message…'
+                }
                 className="field flex-1 text-[14px] py-2.5"
               />
               <button

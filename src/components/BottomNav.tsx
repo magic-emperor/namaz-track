@@ -17,7 +17,14 @@ const ITEMS: Array<{ id: 'today' | 'progress' | 'quran' | 'chat' | 'more'; label
 ];
 
 function isMoreSection(tab: TabId): boolean {
-  return tab === 'more' || tab === 'reflect' || tab === 'sadqah' || tab === 'quotes' || tab === 'settings';
+  return (
+    tab === 'more' ||
+    tab === 'reflect' ||
+    tab === 'sadqah' ||
+    tab === 'quotes' ||
+    tab === 'tasbih' ||
+    tab === 'settings'
+  );
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
