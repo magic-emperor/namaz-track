@@ -10,7 +10,7 @@ import { SiteFooter } from './SiteFooter';
 
 interface AuthViewProps {
   isSupabaseConfigured: boolean;
-  onSignIn: (email: string, password: string) => Promise<{ error: string | null }>;
+  onSignIn: (email: string, password: string, preferredName?: string) => Promise<{ error: string | null }>;
   onEnterDemo: () => void;
 }
 
@@ -23,6 +23,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [selected, setSelected] = useState<SavedAccount | null>(null);
   const [showEmailForm, setShowEmailForm] = useState<boolean>(() => loadSavedAccounts().length === 0);
   const [email, setEmail] = useState('');
+  const [preferredName, setPreferredName] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,8 +63,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const chosenName = selected ? undefined : preferredName.trim();
+    if (!selected && !chosenName) {
+      setError('Please enter your display name.');
+      return;
+    }
     setSubmitting(true);
-    const res = await onSignIn(email, password);
+    const res = await onSignIn(email, password, chosenName);
     setSubmitting(false);
 
     if (res.error) {
@@ -71,7 +77,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       return;
     }
 
-    setSavedAccounts(rememberAccount(email, selected?.name));
+    setSavedAccounts(rememberAccount(email, chosenName || selected?.name));
   };
 
   const showSavedPicker = isSupabaseConfigured && !selected && !showEmailForm && savedAccounts.length > 0;
@@ -175,18 +181,37 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </div>
             </div>
           ) : (
-            <label className="block">
-              <span className="font-semibold text-[15px] text-[var(--text)]">Email</span>
-              <input
-                type="email"
-                autoComplete="username"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-                className="field mt-1.5 text-[15px]"
-              />
-            </label>
+            <>
+              <label className="block">
+                <span className="font-semibold text-[15px] text-[var(--text)]">Your name</span>
+                <input
+                  type="text"
+                  maxLength={24}
+                  autoComplete="given-name"
+                  required
+                  value={preferredName}
+                  onChange={(e) => setPreferredName(e.target.value)}
+                  placeholder="e.g., Faizan or Mehnaz"
+                  className="field mt-1.5 text-[15px]"
+                />
+                <span className="mt-1 block text-[11.5px] text-[var(--text-muted)]">
+                  Shown across the app. You can edit it only once later in Settings.
+                </span>
+              </label>
+
+              <label className="block">
+                <span className="font-semibold text-[15px] text-[var(--text)]">Email</span>
+                <input
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="field mt-1.5 text-[15px]"
+                />
+              </label>
+            </>
           )}
 
           <label className="block">

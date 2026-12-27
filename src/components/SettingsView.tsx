@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Lock, Pencil } from 'lucide-react';
 import type { ThemePreference, UserSettings } from '../types';
 import { DatePickerField } from './DatePickerField';
 import { ConfirmModal } from './ConfirmModal';
@@ -8,11 +8,13 @@ interface SettingsViewProps {
   today: string;
   userEmail?: string;
   displayName?: string | null;
+  nameLocked: boolean;
   demoMode: boolean;
   settings: UserSettings;
   themePreference: ThemePreference;
   onBack: () => void;
   onChangeTheme: (next: ThemePreference) => void;
+  onUpdateDisplayName: (nextName: string) => Promise<string | null>;
   onUpdateSettings: (patch: Partial<UserSettings>) => Promise<string | null>;
   onExportJson: () => void;
   onResetDemo: () => void;
@@ -23,19 +25,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   today,
   userEmail,
   displayName,
+  nameLocked,
   demoMode,
   settings,
   themePreference,
   onBack,
   onChangeTheme,
+  onUpdateDisplayName,
   onUpdateSettings,
   onExportJson,
   onResetDemo,
   onSignOut,
 }) => {
   const [rateDraft, setRateDraft] = useState<string>(String(settings.sadqah_rate));
+  const [nameDraft, setNameDraft] = useState<string>(displayName ?? '');
+  const [editingName, setEditingName] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [savingName, setSavingName] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleSaveName = async () => {
+    setNameError(null);
+    const clean = nameDraft.trim();
+    if (!clean) {
+      setNameError('Please enter your name.');
+      return;
+    }
+    setSavingName(true);
+    const err = await onUpdateDisplayName(clean);
+    setSavingName(false);
+    if (err) {
+      setNameError(err);
+      return;
+    }
+    setEditingName(false);
+    showSaved('Display name saved');
+  };
 
   const showSaved = (msg = 'Saved') => {
     setStatus(msg);
@@ -187,18 +213,90 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <section className="card p-4 space-y-3">
         <h2 className="font-display text-[20px] text-[var(--text)]">Data &amp; account</h2>
 
+        {/* Display Name (editable once) */}
+        <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Display name
+              </div>
+              <div className="font-display text-[20px] leading-tight text-[var(--text)]">
+                {displayName || 'Member'}
+              </div>
+            </div>
+            {nameLocked ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-muted)]">
+                <Lock className="h-3 w-3" />
+                Locked
+              </span>
+            ) : !editingName ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setNameDraft(displayName ?? '');
+                  setNameError(null);
+                  setEditingName(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)] px-3 py-1.5 text-[12px] font-semibold text-[var(--accent)] transition hover:bg-[var(--accent-soft)]"
+              >
+                <Pencil className="h-3 w-3" />
+                Edit once
+              </button>
+            ) : null}
+          </div>
+
+          {!nameLocked && editingName && (
+            <div className="space-y-2 pt-1">
+              <input
+                type="text"
+                maxLength={24}
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                placeholder="Enter your name"
+                className="field text-[14px]"
+              />
+              <p className="text-[11.5px] text-[var(--text-muted)]">
+                You can change your display name only once. After saving, it will be locked.
+              </p>
+              {nameError && (
+                <p className="text-[12px]" style={{ color: 'var(--danger)' }}>
+                  {nameError}
+                </p>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={savingName}
+                  onClick={() => void handleSaveName()}
+                  className="btn-primary flex-1 min-h-[40px] text-[13px]"
+                >
+                  {savingName ? 'Saving…' : 'Save & lock name'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingName(false)}
+                  className="btn-outline min-h-[40px] px-4 text-[13px]"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!nameLocked && !editingName && (
+            <p className="text-[11.5px] text-[var(--text-muted)]">
+              1 edit remaining. Once changed, your name cannot be edited again.
+            </p>
+          )}
+        </div>
+
         {demoMode ? (
           <p className="rounded-[12px] bg-[var(--accent-soft)] px-3.5 py-2.5 text-[13px] text-[var(--text)]">
             Interactive Preview Mode — data is stored locally in this browser.
           </p>
         ) : userEmail ? (
           <div className="text-[13px] text-[var(--text-muted)]">
-            {displayName && (
-              <div className="font-display text-[18px] text-[var(--text)]">{displayName}</div>
-            )}
-            <div>
-              Signed in as <strong className="text-[var(--text)]">{userEmail}</strong>
-            </div>
+            Signed in as <strong className="text-[var(--text)]">{userEmail}</strong>
           </div>
         ) : null}
 

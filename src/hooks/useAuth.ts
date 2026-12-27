@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { rememberAccount } from '../lib/profiles';
+import { isDisplayNameLocked, rememberAccount } from '../lib/profiles';
 
 const DEMO_ACTIVE_KEY = 'journey-demo-active';
+const DEMO_NAME_KEY = 'journey-demo-name-v1';
 
 export function useAuth() {
   const [session, setSession] = useState<Session | null>(null);
@@ -16,6 +17,15 @@ export function useAuth() {
       return false;
     }
   });
+  const [demoName, setDemoName] = useState<{ name: string; locked: boolean }>(() => {
+    try {
+      const raw = localStorage.getItem(DEMO_NAME_KEY);
+      if (raw) return JSON.parse(raw) as { name: string; locked: boolean };
+    } catch {
+      // Ignore
+    }
+    return { name: 'Preview', locked: false };
+  });
 
   useEffect(() => {
     if (!supabase) {
@@ -25,21 +35,27 @@ export function useAuth() {
 
     let mounted = true;
 
+    const syncAccountCache = (nextSession: Session | null) => {
+      const u = nextSession?.user;
+      if (!u?.email) return;
+      const metaName = typeof u.user_metadata?.display_name === 'string'
+        ? u.user_metadata.display_name
+        : undefined;
+      const metaLocked = u.user_metadata?.name_locked === true ? true : undefined;
+      rememberAccount(u.email, metaName, metaLocked);
+    };
+
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
       setSession(data.session);
-      if (data.session?.user?.email) {
-        rememberAccount(data.session.user.email);
-      }
+      syncAccountCache(data.session);
       setLoading(false);
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!mounted) return;
       setSession(nextSession);
-      if (nextSession?.user?.email) {
-        rememberAccount(nextSession.user.email);
-      }
+      syncAccountCache(nextSession);
       setLoading(false);
     });
 
@@ -49,16 +65,79 @@ export function useAuth() {
     };
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (email: string, password: string, preferredName?: string) => {
     if (!supabase) {
       return { error: 'Supabase is not configured yet.' };
     }
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
     });
-    return { error: error ? error.message : null };
+    if (error) return { error: error.message };
+
+    const cleanName = preferredName?.trim();
+    const userObj = data.user;
+    if (userObj?.email) {
+      const alreadyLocked =
+        userObj.user_metadata?.name_locked === true || isDisplayNameLocked(userObj.email);
+      const existingMetaName =
+        typeof userObj.user_metadata?.display_name === 'string'
+          ? userObj.user_metadata.display_name.trim()
+          : '';
+
+      if (cleanName && !alreadyLocked) {
+        const nextMeta = await supabase.auth.updateUser({
+          data: { display_name: cleanName, name_locked: false },
+        });
+        if (nextMeta.data.user && data.session) {
+          setSession({ ...data.session, user: nextMeta.data.user });
+        }
+        rememberAccount(userObj.email, cleanName, false);
+      } else {
+        rememberAccount(userObj.email, existingMetaName || undefined, alreadyLocked);
+      }
+    }
+
+    return { error: null };
   }, []);
+
+  const updateDisplayName = useCallback(
+    async (newName: string): Promise<string | null> => {
+      const clean = newName.trim().slice(0, 24);
+      if (!clean) return 'Please enter a display name.';
+
+      if (demoMode) {
+        if (demoName.locked) return 'Display name can only be edited once.';
+        const next = { name: clean, locked: true };
+        setDemoName(next);
+        try {
+          localStorage.setItem(DEMO_NAME_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore
+        }
+        return null;
+      }
+
+      if (!supabase || !session?.user) return 'Not signed in.';
+      const u = session.user;
+      if (isDisplayNameLocked(u.email, u.user_metadata?.name_locked === true)) {
+        return 'Display name can only be edited once.';
+      }
+
+      const { data, error } = await supabase.auth.updateUser({
+        data: { display_name: clean, name_locked: true },
+      });
+      if (error) return error.message;
+      if (data.user) {
+        setSession((prev) => (prev ? { ...prev, user: data.user } : prev));
+        if (data.user.email) {
+          rememberAccount(data.user.email, clean, true);
+        }
+      }
+      return null;
+    },
+    [demoMode, demoName.locked, session]
+  );
 
   const signOut = useCallback(async () => {
     if (demoMode) {
@@ -90,8 +169,10 @@ export function useAuth() {
     session,
     loading,
     demoMode,
+    demoName,
     isSupabaseConfigured,
     signIn,
+    updateDisplayName,
     signOut,
     enterDemoMode,
   };

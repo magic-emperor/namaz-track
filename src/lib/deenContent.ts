@@ -246,6 +246,31 @@ export const BEST_QURAN_VERSES: CuratedVerse[] = [
   },
 ];
 
+const HEARTWARMING_KEYS = new Set([
+  'v-94-5-6',
+  'v-2-152',
+  'v-13-28',
+  'v-93-3-5',
+  'v-65-3',
+  'v-39-53',
+  'v-2-186',
+  'v-14-7',
+  'v-50-16',
+  'v-16-97',
+  'v-40-60',
+  'v-99-7',
+  'v-7-156',
+  'v-24-35',
+  'v-3-173',
+  'v-55-13',
+]);
+
+export function getRandomHeartwarmingVerse(excludeKey?: string): CuratedVerse {
+  const pool = BEST_QURAN_VERSES.filter((v) => HEARTWARMING_KEYS.has(v.key));
+  const candidates = excludeKey && pool.length > 1 ? pool.filter((v) => v.key !== excludeKey) : pool;
+  return candidates[Math.floor(Math.random() * candidates.length)] ?? BEST_QURAN_VERSES[0];
+}
+
 export const CURATED_QUOTES: CuratedQuote[] = [
   {
     key: 'q-bukhari-consistency',
