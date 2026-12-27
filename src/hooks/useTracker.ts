@@ -187,6 +187,7 @@ export function useTracker({ user, demoMode }: UseTrackerParams) {
           start_date: settingsRow.start_date || startFallback,
           show_hijri: settingsRow.show_hijri ?? true,
           theme: settingsRow.theme || 'dark',
+          partner_name: settingsRow.partner_name ?? null,
         });
       } else {
         hasSettingsTableRef.current = true;

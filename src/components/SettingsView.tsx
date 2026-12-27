@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Lock, Pencil, UserPlus } from 'lucide-react';
 import type { ThemePreference, UserSettings } from '../types';
 import type { SavedAccount } from '../lib/profiles';
@@ -52,6 +52,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [nameDraft, setNameDraft] = useState<string>(displayName ?? '');
   const [partnerDraft, setPartnerDraft] = useState<string>(partnerName ?? '');
   const [savingPartner, setSavingPartner] = useState(false);
+  const [partnerMsg, setPartnerMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  useEffect(() => {
+    setPartnerDraft(partnerName ?? '');
+  }, [partnerName]);
   const [editingName, setEditingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
@@ -355,16 +360,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="button"
               disabled={savingPartner}
               onClick={async () => {
+                setPartnerMsg(null);
                 setSavingPartner(true);
                 const err = await onUpdatePartnerName(partnerDraft);
                 setSavingPartner(false);
-                showSaved(err || 'Partner name saved');
+                if (err) {
+                  setPartnerMsg({ text: err, isError: true });
+                } else {
+                  setPartnerMsg({
+                    text: partnerDraft.trim()
+                      ? `Saved as “${partnerDraft.trim()}”`
+                      : 'Cleared partner nickname',
+                  });
+                  showSaved('Partner name saved');
+                }
               }}
               className="btn-primary min-w-[78px] px-3.5 text-[13px]"
             >
               {savingPartner ? 'Saving…' : 'Save'}
             </button>
           </div>
+          {partnerMsg && (
+            <p
+              className="text-[12px] font-semibold"
+              style={{ color: partnerMsg.isError ? 'var(--danger)' : 'var(--accent)' }}
+            >
+              {partnerMsg.text}
+            </p>
+          )}
           <p className="text-[11.5px] text-[var(--text-muted)]">
             Only changes how their name appears in your Chat, online status, and notifications.
           </p>
