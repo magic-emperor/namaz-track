@@ -7,6 +7,7 @@ interface HeaderProps {
   pendingCount: number;
   demoMode: boolean;
   displayName?: string | null;
+  nameLocked?: boolean;
   isDark: boolean;
   isHome: boolean;
   isSettingsOpen: boolean;
@@ -21,6 +22,7 @@ export const Header: React.FC<HeaderProps> = ({
   pendingCount,
   demoMode,
   displayName,
+  nameLocked,
   isDark,
   isHome,
   isSettingsOpen,
@@ -67,9 +69,14 @@ export const Header: React.FC<HeaderProps> = ({
           <span>Journey</span>
         </button>
         {displayName && !demoMode && (
-          <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title={nameLocked ? displayName : 'Tap to edit your display name (1 edit left)'}
+            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)]"
+          >
             {displayName}
-          </span>
+          </button>
         )}
         {renderStatus()}
       </div>

@@ -27,13 +27,19 @@ import {
 } from '../types';
 import { countTahajjudNights, formatMoney, getEntry } from '../lib/calculations';
 import { addDays, formatDate, formatHijriDate } from '../lib/dates';
-import { getRandomCombinedQuote } from '../lib/deenContent';
+import {
+  getRandomCombinedQuote,
+  getRandomHeartwarmingVerse,
+  type CuratedVerse,
+} from '../lib/deenContent';
+import { PrayerCompletionModal } from './PrayerCompletionModal';
 import {
   currentHHMM,
   fetchPrayerTimesByCity,
   fetchPrayerTimesByCoords,
   format12Hour,
   getPrayerTimeKey,
+  playGentleAlarmChime,
   type NextPrayerInfo,
 } from '../lib/times';
 import { DayArc } from './DayArc';
@@ -72,6 +78,8 @@ interface TodayViewProps {
     source: string;
   }) => Promise<string | null>;
   onOpenSadqah: () => void;
+  soundEnabled?: boolean;
+  soundTone?: 'chime' | 'bell' | 'breeze';
 }
 
 const PLAN_CATEGORY_LABEL: Record<PlanCategory, string> = {
@@ -102,6 +110,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
   onDeletePlan,
   onSaveQuote,
   onOpenSadqah,
+  soundEnabled = true,
+  soundTone = 'chime',
 }) => {
   const [showPeriodRange, setShowPeriodRange] = useState(false);
   const [rangeStart, setRangeStart] = useState(selectedDay);
@@ -126,6 +136,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
   const [dailyNote, setDailyNote] = useState(() => getRandomCombinedQuote());
   const [noteSaved, setNoteSaved] = useState(false);
+  const [showAllDoneModal, setShowAllDoneModal] = useState(false);
+  const [completionVerse, setCompletionVerse] = useState<CuratedVerse>(() =>
+    getRandomHeartwarmingVerse()
+  );
 
   const entry = getEntry(entries, selectedDay);
   const isSelectedToday = selectedDay === today;
@@ -145,15 +159,23 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const totalDonePlans = dayPlans.filter((p) => p.completed).length;
 
   const togglePrayer = (index: number) => {
+    const prevDone = (entry.p ?? [0, 0, 0, 0, 0]).reduce((s, v) => s + (v ? 1 : 0), 0);
+    const willBeDone = !entry.p?.[index];
+
     onUpdateEntry(selectedDay, (draft) => {
       const next = draft.p ? [...draft.p] : [0, 0, 0, 0, 0];
       const nextTimes = draft.pt ? [...draft.pt] : [null, null, null, null, null];
-      const willBeDone = !next[index];
       next[index] = willBeDone ? 1 : 0;
       nextTimes[index] = willBeDone ? currentHHMM() : null;
       draft.p = next;
       draft.pt = nextTimes;
     });
+
+    if (selectedDay === today && !entry.x && willBeDone && prevDone === 4) {
+      setCompletionVerse((prev) => getRandomHeartwarmingVerse(prev.key));
+      setShowAllDoneModal(true);
+      if (soundEnabled) playGentleAlarmChime(soundTone);
+    }
   };
 
   const toggleExcused = () => {
@@ -255,6 +277,22 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
   return (
     <div className="flex flex-col gap-3 px-5 pt-2 pb-6">
+      <PrayerCompletionModal
+        open={showAllDoneModal}
+        verse={completionVerse}
+        onShuffle={() => setCompletionVerse((prev) => getRandomHeartwarmingVerse(prev.key))}
+        onSaveVerse={async (v) => {
+          await onSaveQuote({
+            ref_key: v.key,
+            kind: 'verse',
+            arabic: v.arabic,
+            text: v.translation,
+            source: v.reference,
+          });
+        }}
+        onClose={() => setShowAllDoneModal(false)}
+      />
+
       {/* Title Block matching PDF */}
       <div>
         <div className="flex items-start justify-between gap-2">

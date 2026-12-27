@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import type { DailyPlan, NotificationPrefs, PlanCategory, PrayerSchedule } from '../types';
+import type { DailyPlan, EntriesMap, NotificationPrefs, PlanCategory, PrayerSchedule } from '../types';
 import { supabase } from '../lib/supabase';
 import {
   DEFAULT_SCHEDULE,
@@ -9,27 +9,57 @@ import {
   getNextPrayer,
   playGentleAlarmChime,
   sendBrowserNotification,
+  timeToMinutes,
   type NextPrayerInfo,
 } from '../lib/times';
 import { toLocalISO } from '../lib/dates';
 
 const DEMO_PLANNER_KEY = 'journey-demo-planner-v1';
+const STOPPED_OVERDUE_KEY = 'journey-stopped-overdue-v1';
 const ALARM_FADE_MS = 650;
+const OVERDUE_DELAY_MIN = 30;
+const OVERDUE_SNOOZE_MIN = 15;
 
 interface ActiveAlarm {
   id: string;
   title: string;
   time12h: string;
-  kind: 'prayer' | 'plan';
+  kind: 'prayer' | 'plan' | 'overdue';
+  prayerName?: string;
+  overdueMinutes?: number;
 }
 
 interface UsePlannerParams {
   user: User | null;
   demoMode: boolean;
   notifPrefs: NotificationPrefs;
+  entries: EntriesMap;
 }
 
-export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
+function loadStoppedOverdue(todayIso: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(STOPPED_OVERDUE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as { date?: string; prayers?: string[] };
+    if (parsed.date !== todayIso || !Array.isArray(parsed.prayers)) return new Set();
+    return new Set(parsed.prayers);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveStoppedOverdue(todayIso: string, prayers: Set<string>): void {
+  try {
+    localStorage.setItem(
+      STOPPED_OVERDUE_KEY,
+      JSON.stringify({ date: todayIso, prayers: Array.from(prayers) })
+    );
+  } catch {
+    // Ignore
+  }
+}
+
+export function usePlanner({ user, demoMode, notifPrefs, entries }: UsePlannerParams) {
   const [schedule, setSchedule] = useState<PrayerSchedule>(DEFAULT_SCHEDULE);
   const [plans, setPlans] = useState<DailyPlan[]>([]);
   const [nextPrayer, setNextPrayer] = useState<NextPrayerInfo>(() => getNextPrayer(DEFAULT_SCHEDULE));
@@ -45,10 +75,14 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
   });
 
   const firedKeysRef = useRef<Set<string>>(new Set());
+  const overdueSnoozeUntilRef = useRef<Record<string, number>>({});
+  const overdueFiredRef = useRef<Set<string>>(new Set());
   const scheduleRef = useRef<PrayerSchedule>(DEFAULT_SCHEDULE);
   const plansRef = useRef<DailyPlan[]>([]);
+  const entriesRef = useRef<EntriesMap>({});
   scheduleRef.current = schedule;
   plansRef.current = plans;
+  entriesRef.current = entries;
 
   const loadData = useCallback(async () => {
     if (demoMode) {
@@ -136,14 +170,19 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
 
       // 2. Check 5 Salah time alarms
       if (prayerAlarmsEnabled && notifPrefs.prayerTimes) {
-        const entries: Array<[string, string]> = [
-          ['Fajr', scheduleRef.current.fajr],
-          ['Dhuhr', scheduleRef.current.dhuhr],
-          ['Asr', scheduleRef.current.asr],
-          ['Maghrib', scheduleRef.current.maghrib],
-          ['Isha', scheduleRef.current.isha],
+        const prayerRows: Array<[string, string, number]> = [
+          ['Fajr', scheduleRef.current.fajr, 0],
+          ['Dhuhr', scheduleRef.current.dhuhr, 1],
+          ['Asr', scheduleRef.current.asr, 2],
+          ['Maghrib', scheduleRef.current.maghrib, 3],
+          ['Isha', scheduleRef.current.isha, 4],
         ];
-        for (const [name, time] of entries) {
+        const todayEntry = entriesRef.current[todayIso];
+        const nowMinutes = now.getHours() * 60 + now.getMinutes();
+        const stoppedToday = loadStoppedOverdue(todayIso);
+
+        for (const [name, time, idx] of prayerRows) {
+          // On-time prayer start alert
           if (time.slice(0, 5) === hhmm) {
             const fireKey = `prayer:${name}:${todayIso}:${hhmm}`;
             if (!firedKeysRef.current.has(fireKey)) {
@@ -153,6 +192,38 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
               setActiveAlarm({ id: fireKey, title: `${name} time`, time12h: t12, kind: 'prayer' });
               if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
               sendBrowserNotification(`${name} Prayer`, `It is time for ${name} (${t12}).`);
+            }
+          }
+
+          // Delayed 30-min check-in reminder if prayer is still unmarked & day not excused
+          if (!todayEntry?.x && !todayEntry?.p?.[idx] && !stoppedToday.has(name)) {
+            const schedMin = timeToMinutes(time);
+            const lateMin = nowMinutes - schedMin;
+            const overdueKey = `${todayIso}:${name}`;
+            const snoozeUntil = overdueSnoozeUntilRef.current[overdueKey];
+            const shouldFireInitial =
+              lateMin >= OVERDUE_DELAY_MIN && !overdueFiredRef.current.has(overdueKey);
+            const shouldFireSnooze =
+              typeof snoozeUntil === 'number' && now.getTime() >= snoozeUntil;
+
+            if (shouldFireInitial || shouldFireSnooze) {
+              overdueFiredRef.current.add(overdueKey);
+              delete overdueSnoozeUntilRef.current[overdueKey];
+              const t12 = format12Hour(time);
+              setAlarmClosing(false);
+              setActiveAlarm({
+                id: `overdue:${overdueKey}:${Date.now()}`,
+                title: `Did you pray ${name}?`,
+                time12h: t12,
+                kind: 'overdue',
+                prayerName: name,
+                overdueMinutes: Math.max(OVERDUE_DELAY_MIN, lateMin),
+              });
+              if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
+              sendBrowserNotification(
+                `${name} reminder (${lateMin} min late)`,
+                `Have you prayed ${name} (${t12})? Open to remind again or stop for today.`
+              );
             }
           }
         }
@@ -305,6 +376,34 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
     }, ALARM_FADE_MS);
   }, []);
 
+  const snoozeOverduePrayer = useCallback(
+    (prayerName?: string) => {
+      if (prayerName) {
+        const key = `${toLocalISO()}:${prayerName}`;
+        overdueFiredRef.current.add(key);
+        overdueSnoozeUntilRef.current[key] = Date.now() + OVERDUE_SNOOZE_MIN * 60 * 1000;
+      }
+      dismissAlarm();
+    },
+    [dismissAlarm]
+  );
+
+  const stopOverduePrayerToday = useCallback(
+    (prayerName?: string) => {
+      if (prayerName) {
+        const todayIso = toLocalISO();
+        const stopped = loadStoppedOverdue(todayIso);
+        stopped.add(prayerName);
+        saveStoppedOverdue(todayIso, stopped);
+        const key = `${todayIso}:${prayerName}`;
+        overdueFiredRef.current.add(key);
+        delete overdueSnoozeUntilRef.current[key];
+      }
+      dismissAlarm();
+    },
+    [dismissAlarm]
+  );
+
   useEffect(
     () => () => {
       if (alarmRemoveTimerRef.current !== null) {
@@ -328,5 +427,7 @@ export function usePlanner({ user, demoMode, notifPrefs }: UsePlannerParams) {
     togglePlanAlarm,
     deletePlan,
     dismissAlarm,
+    snoozeOverduePrayer,
+    stopOverduePrayerToday,
   };
 }

@@ -11,7 +11,7 @@ import { useQuranProgress } from './hooks/useQuranProgress';
 import { useQuranAudio } from './hooks/useQuranAudio';
 import { NOTIF_ACCENT_HEX, useNotificationPrefs } from './hooks/useNotificationPrefs';
 import { calculateSadqah, calculateStreaks, formatMoney } from './lib/calculations';
-import { resolveDisplayName } from './lib/profiles';
+import { isDisplayNameLocked, resolveDisplayName } from './lib/profiles';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { AuthView } from './components/AuthView';
@@ -31,13 +31,32 @@ import { SiteFooter } from './components/SiteFooter';
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const auth = useAuth();
-  const displayName = useMemo(() => resolveDisplayName(auth.user?.email), [auth.user?.email]);
+  const metaName =
+    typeof auth.user?.user_metadata?.display_name === 'string'
+      ? auth.user.user_metadata.display_name
+      : null;
+  const metaLocked = auth.user?.user_metadata?.name_locked === true;
+  const displayName = useMemo(
+    () =>
+      auth.demoMode
+        ? auth.demoName.name
+        : resolveDisplayName(auth.user?.email, metaName),
+    [auth.demoMode, auth.demoName.name, auth.user?.email, metaName]
+  );
+  const nameLocked = auth.demoMode
+    ? auth.demoName.locked
+    : isDisplayNameLocked(auth.user?.email, metaLocked);
   const senderName = displayName || auth.user?.email?.split('@')[0] || 'Member';
 
   const notif = useNotificationPrefs();
   const tracker = useTracker({ user: auth.user, demoMode: auth.demoMode });
   const deen = useDeen({ user: auth.user, displayName, demoMode: auth.demoMode });
-  const planner = usePlanner({ user: auth.user, demoMode: auth.demoMode, notifPrefs: notif.prefs });
+  const planner = usePlanner({
+    user: auth.user,
+    demoMode: auth.demoMode,
+    notifPrefs: notif.prefs,
+    entries: tracker.entries,
+  });
   const chat = useChat({
     user: auth.user,
     senderName,
@@ -166,13 +185,19 @@ export const App: React.FC = () => {
                   className="text-[11px] font-semibold uppercase tracking-wider"
                   style={{ color: accentInfo.bg }}
                 >
-                  {planner.activeAlarm.kind === 'prayer' ? 'Salah Time' : 'Reminder Alarm'}
+                  {planner.activeAlarm.kind === 'prayer'
+                    ? 'Salah Time'
+                    : planner.activeAlarm.kind === 'overdue'
+                    ? 'Gentle Check-in · Delayed'
+                    : 'Reminder Alarm'}
                 </div>
                 <div className="font-display text-[20px]" style={{ color: 'var(--night-text)' }}>
                   {planner.activeAlarm.title}
                 </div>
                 <div className="text-[13px]" style={{ color: 'var(--night-muted)' }}>
-                  {planner.activeAlarm.time12h}
+                  {planner.activeAlarm.kind === 'overdue'
+                    ? `It's been ${planner.activeAlarm.overdueMinutes ?? 30} min since ${planner.activeAlarm.prayerName} (${planner.activeAlarm.time12h}). Would you like another reminder or stop for today?`
+                    : planner.activeAlarm.time12h}
                 </div>
               </div>
             </div>
@@ -186,14 +211,35 @@ export const App: React.FC = () => {
               <X className="h-4 w-4" />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={planner.dismissAlarm}
-            className="mt-3 min-h-[42px] w-full rounded-[12px] text-[14px] font-semibold"
-            style={{ backgroundColor: accentInfo.bg, color: '#0F1612' }}
-          >
-            Dismiss
-          </button>
+          {planner.activeAlarm.kind === 'overdue' ? (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => planner.snoozeOverduePrayer(planner.activeAlarm?.prayerName)}
+                className="min-h-[42px] rounded-[12px] text-[13px] font-semibold"
+                style={{ backgroundColor: accentInfo.bg, color: '#0F1612' }}
+              >
+                Remind in 15 min
+              </button>
+              <button
+                type="button"
+                onClick={() => planner.stopOverduePrayerToday(planner.activeAlarm?.prayerName)}
+                className="min-h-[42px] rounded-[12px] border text-[13px] font-semibold"
+                style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
+              >
+                Stop for today
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={planner.dismissAlarm}
+              className="mt-3 min-h-[42px] w-full rounded-[12px] text-[14px] font-semibold"
+              style={{ backgroundColor: accentInfo.bg, color: '#0F1612' }}
+            >
+              Dismiss
+            </button>
+          )}
         </div>
       )}
 
@@ -245,6 +291,7 @@ export const App: React.FC = () => {
         pendingCount={tracker.pendingCount}
         demoMode={auth.demoMode}
         displayName={displayName}
+        nameLocked={nameLocked}
         isDark={theme.isDark}
         isHome={activeTab === 'today'}
         isSettingsOpen={activeTab === 'settings'}
@@ -283,6 +330,8 @@ export const App: React.FC = () => {
               onDeletePlan={planner.deletePlan}
               onSaveQuote={handleSaveBookmark}
               onOpenSadqah={() => navigate('sadqah')}
+              soundEnabled={notif.prefs.soundEnabled}
+              soundTone={notif.prefs.soundTone}
             />
           )}
 
@@ -399,11 +448,13 @@ export const App: React.FC = () => {
               today={tracker.today}
               userEmail={auth.user?.email}
               displayName={displayName}
+              nameLocked={nameLocked}
               demoMode={auth.demoMode}
               settings={tracker.settings}
               themePreference={theme.preference}
               onBack={() => navigate('more')}
               onChangeTheme={theme.setPreference}
+              onUpdateDisplayName={auth.updateDisplayName}
               onUpdateSettings={tracker.updateSettings}
               onExportJson={tracker.exportJson}
               onResetDemo={tracker.resetDemo}
