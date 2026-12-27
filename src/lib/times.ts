@@ -282,24 +282,22 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   }
 }
 
-export function sendBrowserNotification(title: string, body: string): void {
+export function sendBrowserNotification(title: string, body: string, tag?: string): void {
   if (!canUseBrowserNotifications() || Notification.permission !== 'granted') return;
+  const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
+    body,
+    icon: '/pwa-192x192.png',
+    badge: '/notif-badge.png',
+    tag: tag || 'journey-alert',
+    renotify: true,
+    vibrate: [160, 80, 160],
+  };
   try {
-    new Notification(title, {
-      body,
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-    });
+    new Notification(title, options);
   } catch {
     // Some mobile browsers require ServiceWorkerRegistration.showNotification
     navigator.serviceWorker?.ready
-      .then((reg) =>
-        reg.showNotification(title, {
-          body,
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
-        })
-      )
+      .then((reg) => reg.showNotification(title, options))
       .catch(() => {});
   }
 }

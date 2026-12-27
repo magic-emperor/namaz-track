@@ -6,21 +6,18 @@ import {
   canUseBrowserNotifications,
   playGentleAlarmChime,
   requestNotificationPermission,
-  sendBrowserNotification,
 } from '../lib/times';
 
 interface NotificationSettingsViewProps {
   prefs: NotificationPrefs;
   onUpdate: (patch: Partial<NotificationPrefs>) => void;
   onBack: () => void;
-  onSendPreviewToast: (title: string, body: string) => void;
 }
 
 export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> = ({
   prefs,
   onUpdate,
   onBack,
-  onSendPreviewToast,
 }) => {
   const [browserPerm, setBrowserPerm] = useState<string>(() => {
     if (!canUseBrowserNotifications()) return 'unsupported';
@@ -258,35 +255,46 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
           </div>
         </div>
 
-        {/* Live Preview */}
+        {/* Live Preview (upgraded sleek notification look) */}
         <div
-          className="rounded-[16px] border-2 bg-[var(--surface)] px-3.5 py-3"
-          style={{ borderColor: accentInfo.bg }}
-        >
-          <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: accentInfo.border }}>
-            Live preview · Asr Prayer
-          </div>
-          {prefs.style === 'detailed' && prefs.showPreview && (
-            <div className="mt-0.5 text-[13px] text-[var(--text)]">
-              For indeed, with hardship comes ease. (94:6)
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (prefs.soundEnabled) playGentleAlarmChime(prefs.soundTone);
-            onSendPreviewToast(
-              'New Quote · Test',
-              prefs.showPreview ? 'For indeed, with hardship comes ease. (94:6)' : 'Open to view'
-            );
-            sendBrowserNotification('Journey Test', 'Your notifications are customized and working!');
+          className="overflow-hidden rounded-[20px] border shadow-lg"
+          style={{
+            background: 'linear-gradient(145deg, #18261E, #0F1813)',
+            borderColor: `${accentInfo.bg}66`,
           }}
-          className="btn-primary w-full"
         >
-          Send test notification
-        </button>
+          <div className="flex items-center gap-3 px-3.5 py-3">
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+              style={{
+                backgroundColor: `${accentInfo.bg}24`,
+                border: `1px solid ${accentInfo.bg}66`,
+                color: accentInfo.bg,
+              }}
+              aria-hidden="true"
+            >
+              <Bell className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div
+                className="text-[11px] font-bold uppercase tracking-wider"
+                style={{ color: accentInfo.bg }}
+              >
+                Live preview · Asr Prayer
+              </div>
+              {prefs.style === 'detailed' && prefs.showPreview && (
+                <div className="mt-0.5 text-[13px] text-[#EEE9DB]">
+                  For indeed, with hardship comes ease. (94:6)
+                </div>
+              )}
+            </div>
+          </div>
+          <div
+            className="h-[3px] w-full"
+            style={{ backgroundColor: `${accentInfo.bg}AA` }}
+            aria-hidden="true"
+          />
+        </div>
       </section>
     </div>
   );

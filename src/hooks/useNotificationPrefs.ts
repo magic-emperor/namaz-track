@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { NotifAccent, NotifSound, NotificationPrefs } from '../types';
 
-const STORAGE_KEY = 'journey-notif-prefs-v1';
+const STORAGE_KEY = 'journey-notif-prefs-v2';
 
 export const DEFAULT_NOTIF_PREFS: NotificationPrefs = {
   prayerTimes: true,
   dailyAlarms: true,
-  chatMessages: false, // User explicitly asked: prayers & quotes ON, chat customizable
+  chatMessages: true, // Enabled by default so chat alerts appear immediately
   deenQuestions: true,
   newQuotes: true,
   showPreview: true,
