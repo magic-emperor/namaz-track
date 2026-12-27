@@ -2,38 +2,48 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Light harmony palette */
+/* Exact Style Rules from "My Journey to Allah app design.pdf" — Light */
 :root {
-  --bg: #F6F3EC;
-  --surface: #FFFDF8;
-  --surface-muted: #ECE7DA;
-  --border: #DBD3C0;
-  --text: #1B241E;
-  --text-muted: #5C6B5E;
-  --accent: #3F6343;
-  --accent-contrast: #F6F3EC;
-  --accent-soft: rgba(63, 99, 67, 0.12);
-  --gold: #A6863B;
-  --gold-soft: rgba(166, 134, 59, 0.14);
-  --danger: #A6473D;
-  --danger-soft: rgba(166, 71, 61, 0.12);
+  --bg: #F5F1E6;
+  --surface: #FFFCF4;
+  --text: #1C2A22;
+  --text-muted: #56645A;
+  --accent: #3F604A;
+  --accent-contrast: #FFFCF4;
+  --accent-soft: rgba(63, 96, 74, 0.12);
+  --gold: #8F6C1D;
+  --gold-soft: rgba(143, 108, 29, 0.12);
+  --border: #E2DAC6;
+  --night: #22362B;
+  --night-text: #EEE9DB;
+  --night-muted: #B6C2B7;
+  --night-border: rgba(238, 233, 219, 0.28);
+  --night-active-bg: #EEE9DB;
+  --night-active-text: #1C2A22;
+  --danger: #9B3D35;
+  --danger-soft: rgba(155, 61, 53, 0.1);
 }
 
-/* Exact design palette: Reflect, dark */
+/* Exact Style Rules from "My Journey to Allah app design.pdf" — Dark */
 .dark {
   --bg: #0F1612;
   --surface: #18221C;
-  --surface-muted: #1F2C24;
-  --border: #2B382F;
   --text: #EEE9DB;
   --text-muted: #A9B6AA;
   --accent: #A7C9A9;
   --accent-contrast: #0F1612;
   --accent-soft: rgba(167, 201, 169, 0.14);
-  --gold: #C8B275;
-  --gold-soft: rgba(200, 178, 117, 0.14);
-  --danger: #DF867D;
-  --danger-soft: rgba(223, 134, 125, 0.14);
+  --gold: #D9B45F;
+  --gold-soft: rgba(217, 180, 95, 0.15);
+  --border: #2B382F;
+  --night: #233529;
+  --night-text: #EEE9DB;
+  --night-muted: #A9B6AA;
+  --night-border: rgba(167, 201, 169, 0.45);
+  --night-active-bg: #A7C9A9;
+  --night-active-text: #0F1612;
+  --danger: #E08A82;
+  --danger-soft: rgba(224, 138, 130, 0.14);
 }
 
 @layer base {
@@ -42,7 +52,7 @@
     color: var(--text);
     font-family: 'Figtree', system-ui, -apple-system, sans-serif;
     font-size: 15px;
-    line-height: 1.4;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     color-scheme: light;
@@ -95,7 +105,14 @@
 .card {
   background-color: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 20px;
+}
+
+.night-card {
+  background-color: var(--night);
+  color: var(--night-text);
+  border: 1px solid var(--night);
+  border-radius: 20px;
 }
 
 .field {
@@ -106,11 +123,47 @@
   background-color: var(--surface);
   color: var(--text);
   padding: 12px 14px;
+  min-height: 44px;
   transition: border-color 150ms ease;
 }
 
 .field:focus {
   outline: none;
+  border-color: var(--accent);
+}
+
+.btn-primary {
+  min-height: 48px;
+  border-radius: 14px;
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+  font-size: 15px;
+  border: 1px solid transparent;
+  transition: opacity 150ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-outline {
+  min-height: 48px;
+  border-radius: 14px;
+  background-color: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 15px;
+  border: 1px solid var(--border);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.btn-outline:hover:not(:disabled) {
   border-color: var(--accent);
 }
 

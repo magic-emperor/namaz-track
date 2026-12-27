@@ -27,6 +27,7 @@ export function savePendingEntries(userId: string, dirty: EntriesMap): void {
 
 export function defaultSettings(startDate: string = toLocalISO()): UserSettings {
   return {
+    sadqah_enabled: true,
     sadqah_rate: 10,
     currency_symbol: '₹',
     currency_code: 'INR',

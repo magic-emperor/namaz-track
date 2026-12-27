@@ -46,7 +46,7 @@ export const ReflectView: React.FC<ReflectViewProps> = ({
   })();
 
   return (
-    <div className="flex flex-col gap-3.5 px-5 pt-4 pb-6">
+    <div className="flex flex-col gap-3 px-5 pt-2 pb-6">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-[26px] leading-tight text-[var(--text)]">Reflect</h1>
@@ -61,7 +61,7 @@ export const ReflectView: React.FC<ReflectViewProps> = ({
           <button
             type="button"
             onClick={() => onSelectDay(today)}
-            className="mt-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+            className="mt-1 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-semibold text-[var(--accent)]"
           >
             Today
           </button>
@@ -107,7 +107,7 @@ export const ReflectView: React.FC<ReflectViewProps> = ({
                 style={
                   active
                     ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }
-                    : { backgroundColor: 'transparent', color: 'var(--text)' }
+                    : { backgroundColor: 'var(--surface)', color: 'var(--text)' }
                 }
               >
                 {rating}

@@ -4,6 +4,7 @@ import type { TabId } from './types';
 import { useAuth } from './hooks/useAuth';
 import { useTheme } from './hooks/useTheme';
 import { useTracker } from './hooks/useTracker';
+import { useDeen } from './hooks/useDeen';
 import { calculateSadqah, calculateStreaks } from './lib/calculations';
 import { resolveDisplayName } from './lib/profiles';
 import { Header } from './components/Header';
@@ -13,12 +14,15 @@ import { TodayView } from './components/TodayView';
 import { HistoryView } from './components/HistoryView';
 import { ReflectView } from './components/ReflectView';
 import { SadqahView } from './components/SadqahView';
+import { DeenView } from './components/DeenView';
 import { SettingsView } from './components/SettingsView';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const auth = useAuth();
+  const displayName = useMemo(() => resolveDisplayName(auth.user?.email), [auth.user?.email]);
   const tracker = useTracker({ user: auth.user, demoMode: auth.demoMode });
+  const deen = useDeen({ user: auth.user, displayName, demoMode: auth.demoMode });
   const theme = useTheme(
     auth.user || auth.demoMode ? tracker.settings.theme : undefined
   );
@@ -45,8 +49,6 @@ export const App: React.FC = () => {
       tracker.today,
     ]
   );
-
-  const displayName = useMemo(() => resolveDisplayName(auth.user?.email), [auth.user?.email]);
 
   const handleToggleTheme = () => {
     const next = theme.isDark ? 'light' : 'dark';
@@ -91,7 +93,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-[430px] pb-[88px]">
+    <div className="mx-auto min-h-dvh max-w-[430px] pb-[84px]">
       <Header
         syncState={tracker.syncState}
         pendingCount={tracker.pendingCount}
@@ -122,7 +124,6 @@ export const App: React.FC = () => {
               onSelectDay={tracker.goToDay}
               onUpdateEntry={tracker.updateDayEntry}
               onOpenSadqah={() => navigate('sadqah')}
-              onOpenReflect={() => navigate('reflect')}
             />
           )}
 
@@ -151,12 +152,40 @@ export const App: React.FC = () => {
           {activeTab === 'sadqah' && (
             <SadqahView
               today={tracker.today}
+              userEmail={auth.user?.email}
+              displayName={displayName}
+              demoMode={auth.demoMode}
               sadqah={sadqah}
               payments={tracker.payments}
               settings={tracker.settings}
+              themePreference={theme.preference}
+              onChangeTheme={theme.setPreference}
+              onUpdateSettings={tracker.updateSettings}
               onAddPayment={tracker.addPayment}
               onDeletePayment={tracker.deletePayment}
-              onSelectDayAndEdit={handleSelectDayAndEdit}
+              onExportJson={tracker.exportJson}
+              onResetDemo={tracker.resetDemo}
+              onSignOut={() => void handleSignOut()}
+            />
+          )}
+
+          {activeTab === 'deen' && (
+            <DeenView
+              today={tracker.today}
+              currentAuthorName={displayName || auth.user?.email?.split('@')[0] || 'Member'}
+              currentUserId={auth.user?.id}
+              quranLogs={deen.quranLogs}
+              savedQuotes={deen.savedQuotes}
+              discussions={deen.discussions}
+              messages={deen.messages}
+              onRefresh={() => void deen.reload()}
+              onAddQuranLog={deen.addQuranLog}
+              onDeleteQuranLog={deen.deleteQuranLog}
+              onToggleSaveItem={deen.toggleSaveItem}
+              onDeleteSavedQuote={deen.deleteSavedQuote}
+              onCreateDiscussion={deen.createDiscussion}
+              onAddMessage={deen.addMessage}
+              onToggleResolved={deen.toggleDiscussionResolved}
             />
           )}
 
@@ -178,7 +207,11 @@ export const App: React.FC = () => {
         </main>
       )}
 
-      <BottomNav activeTab={activeTab} onSelect={navigate} sadqahDue={sadqah.due} />
+      <BottomNav
+        activeTab={activeTab}
+        onSelect={navigate}
+        sadqahDue={tracker.settings.sadqah_enabled ? sadqah.due : 0}
+      />
     </div>
   );
 };

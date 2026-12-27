@@ -12,6 +12,7 @@ const ITEMS: Array<{ id: Exclude<TabId, 'settings'>; label: string }> = [
   { id: 'progress', label: 'Progress' },
   { id: 'reflect', label: 'Reflect' },
   { id: 'sadqah', label: 'Sadqah' },
+  { id: 'deen', label: 'Deen' },
 ];
 
 export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect, sadqahDue }) => (
@@ -19,7 +20,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect, sadqa
     aria-label="Main navigation"
     className="fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] safe-pb"
   >
-    <div className="mx-auto flex max-w-[430px] gap-1 px-3 pt-2.5">
+    <div className="mx-auto flex max-w-[430px] gap-1 px-2.5 pt-2">
       {ITEMS.map(({ id, label }) => {
         const active = activeTab === id;
         return (
@@ -28,7 +29,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect, sadqa
             type="button"
             onClick={() => onSelect(id)}
             aria-current={active ? 'page' : undefined}
-            className="relative flex-1 min-h-[52px] rounded-[14px] text-[13px] font-semibold transition-colors"
+            className="flex-1 min-h-[48px] rounded-[14px] text-[12.5px] font-semibold transition-colors"
             style={
               active
                 ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }
@@ -40,7 +41,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect, sadqa
               <span
                 aria-label="Pending Sadqah"
                 className="ml-1 inline-block h-1.5 w-1.5 rounded-full align-middle"
-                style={{ backgroundColor: 'var(--accent)' }}
+                style={{ backgroundColor: 'var(--gold)' }}
               />
             )}
           </button>

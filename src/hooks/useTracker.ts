@@ -180,12 +180,13 @@ export function useTracker({ user, demoMode }: UseTrackerParams) {
       } else if (settingsRow) {
         hasSettingsTableRef.current = true;
         setSettings({
+          sadqah_enabled: settingsRow.sadqah_enabled ?? true,
           sadqah_rate: Number(settingsRow.sadqah_rate ?? 10),
           currency_symbol: settingsRow.currency_symbol || '₹',
           currency_code: settingsRow.currency_code || 'INR',
           start_date: settingsRow.start_date || startFallback,
           show_hijri: settingsRow.show_hijri ?? true,
-          theme: settingsRow.theme || 'system',
+          theme: settingsRow.theme || 'dark',
         });
       } else {
         hasSettingsTableRef.current = true;

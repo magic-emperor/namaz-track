@@ -52,6 +52,7 @@ export interface Payment {
 export type ThemePreference = 'light' | 'dark' | 'system';
 
 export interface UserSettings {
+  sadqah_enabled: boolean;
   sadqah_rate: number;
   currency_symbol: string;
   currency_code: string;
@@ -77,7 +78,54 @@ export const CURRENCY_OPTIONS: CurrencyOption[] = [
   { code: 'BDT', symbol: '৳', label: 'Bangladeshi Taka (৳)' },
 ];
 
-export type TabId = 'today' | 'progress' | 'reflect' | 'sadqah' | 'settings';
+export type TabId = 'today' | 'progress' | 'reflect' | 'sadqah' | 'deen' | 'settings';
+
+export type DeenSubTab = 'quran' | 'quotes' | 'discuss';
+
+export interface QuranLog {
+  id: string;
+  user_id?: string;
+  day: string;
+  surah: string;
+  ayah_range?: string | null;
+  pages?: number | null;
+  minutes?: number | null;
+  note?: string | null;
+  created_at?: string;
+}
+
+export interface SavedQuote {
+  id: string;
+  user_id?: string;
+  ref_key?: string | null;
+  kind: 'quote' | 'verse';
+  arabic?: string | null;
+  text: string;
+  source: string;
+  created_at?: string;
+}
+
+export type DiscussionCategory = 'question' | 'discussion' | 'reminder';
+
+export interface Discussion {
+  id: string;
+  author_id?: string;
+  author_name: string;
+  category: DiscussionCategory;
+  title: string;
+  body: string;
+  is_resolved: boolean;
+  created_at: string;
+}
+
+export interface DiscussionMessage {
+  id: string;
+  discussion_id: string;
+  author_id?: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+}
 
 export type SyncState = 'idle' | 'saving' | 'saved' | 'offline' | 'error';
 
