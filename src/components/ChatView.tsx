@@ -7,7 +7,9 @@ import {
   Image as ImageIcon,
   Loader2,
   Mic,
+  Plus,
   Reply,
+  Search,
   Send,
   Smile,
   SmilePlus,
@@ -18,6 +20,13 @@ import {
 } from 'lucide-react';
 import type { ChatKind, ChatMessage } from '../types';
 import { formatBytes } from '../lib/media';
+import {
+  ALL_STICKERS,
+  EMOJI_CATEGORIES,
+  INSTAGRAM_QUICK_REACTIONS,
+  STICKER_PACKS,
+  type ChatSticker,
+} from '../lib/emojiCatalog';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -41,31 +50,6 @@ interface ChatViewProps {
   onToggleReaction: (msg: ChatMessage, emoji: string) => Promise<void>;
   onDeleteMessage: (msg: ChatMessage) => Promise<void>;
 }
-
-const QUICK_REACTIONS = ['❤️', '🤲', '👍', '✨', '😂', '😢'] as const;
-
-const EMOJI_LIST = [
-  '😊', '🥰', '😂', '🤣', '🥹', '😍', '🤍', '❤️',
-  '💚', '💛', '🤲', '🌙', '✨', '⭐', '🌟', '🕌',
-  '📿', '📖', '🌸', '🌺', '🌿', '☀️', '🌈', '🕊️',
-  '👍', '👏', '🙏', '💪', '🫂', '😔', '😢', '🤔',
-  '😌', '😇', '🔥', '💯', '🎉', '☕', '🫶', '🤝',
-] as const;
-
-const ISLAMIC_STICKERS: Array<{ id: string; arabic: string; label: string; emoji: string }> = [
-  { id: 's1', arabic: 'السَّلَامُ عَلَيْكُمْ', label: 'Assalamu Alaikum', emoji: '🌙' },
-  { id: 's2', arabic: 'وَعَلَيْكُمُ السَّلَامُ', label: 'Wa Alaikum Assalam', emoji: '🕊️' },
-  { id: 's3', arabic: 'الْحَمْدُ لِلَّهِ', label: 'Alhamdulillah', emoji: '💚' },
-  { id: 's4', arabic: 'مَا شَاءَ اللَّهُ', label: 'MashaAllah', emoji: '✨' },
-  { id: 's5', arabic: 'إِنْ شَاءَ اللَّهُ', label: 'InshaAllah', emoji: '🤲' },
-  { id: 's6', arabic: 'سُبْحَانَ اللَّهِ', label: 'SubhanAllah', emoji: '🌿' },
-  { id: 's7', arabic: 'جَزَاكَ اللَّهُ خَيْرًا', label: 'JazakAllah Khair', emoji: '🌸' },
-  { id: 's8', arabic: 'آمِينَ يَا رَبّ', label: 'Ameen', emoji: '🤲' },
-  { id: 's9', arabic: 'بَارَكَ اللَّهُ فِيكَ', label: 'BarakAllah Feek', emoji: '⭐' },
-  { id: 's10', arabic: 'أَسْتَغْفِرُ اللَّهَ', label: 'Astaghfirullah', emoji: '🤍' },
-  { id: 's11', arabic: 'فِي أَمَانِ اللَّهِ', label: 'Fi Amanillah', emoji: '🌟' },
-  { id: 's12', arabic: 'ادْعُ لِي', label: 'Keep me in your duas', emoji: '💚' },
-];
 
 function formatMsgTime(iso: string): string {
   try {
@@ -103,7 +87,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [isQuestionMode, setIsQuestionMode] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [pickerTab, setPickerTab] = useState<'emoji' | 'sticker'>('emoji');
+  const [emojiCategory, setEmojiCategory] = useState<string>('smileys');
+  const [emojiSearch, setEmojiSearch] = useState<string>('');
+  const [stickerPack, setStickerPack] = useState<ChatSticker['pack']>('islamic');
+  const [customStickerText, setCustomStickerText] = useState<string>('');
   const [reactingMsgId, setReactingMsgId] = useState<string | null>(null);
+  const [reactionPickerForMsg, setReactionPickerForMsg] = useState<ChatMessage | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -606,20 +595,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                   {msg.kind === 'sticker' ? (
                     (() => {
-                      const st = ISLAMIC_STICKERS.find((s) => s.label === msg.body);
+                      const st = ALL_STICKERS.find((s) => s.label === msg.body);
                       return (
-                        <div className="my-1 rounded-[16px] border border-[var(--gold)]/55 bg-gradient-to-br from-[#1b3024] to-[#111d16] px-4 py-3 text-center text-[#f4e6be] shadow-inner">
-                          <div className="text-[22px] leading-none">{st?.emoji ?? '🌙'}</div>
+                        <div
+                          className="my-1 rounded-[16px] border px-4 py-3 text-center shadow-inner"
+                          style={{
+                            background: st?.bg ?? 'linear-gradient(135deg,#1b3024,#111d16)',
+                            borderColor: st?.border ?? 'rgba(217,180,95,0.55)',
+                            color: st?.text ?? '#eee9db',
+                          }}
+                        >
+                          <div className="text-[26px] leading-none">{st?.emoji ?? '✨'}</div>
                           {st?.arabic && (
                             <div
                               dir="rtl"
-                              className="mt-1 text-[21px] leading-relaxed text-[#ebd08c]"
-                              style={{ fontFamily: 'Amiri, Georgia, serif' }}
+                              className="mt-1 text-[21px] leading-relaxed"
+                              style={{ fontFamily: 'Amiri, Georgia, serif', color: st.subText }}
                             >
                               {st.arabic}
                             </div>
                           )}
-                          <div className="mt-0.5 text-[12px] font-semibold tracking-wide text-[#eee9db]">
+                          <div className="mt-1 text-[12.5px] font-semibold tracking-wide">
                             {msg.body}
                           </div>
                         </div>
@@ -632,10 +628,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   )}
                 </div>
 
-                {/* Floating Reaction Picker */}
+                {/* Instagram-style Reaction Bar + "+" for ANY emoji */}
                 {reactingMsgId === msg.id && (
-                  <div className="mt-1 inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-md">
-                    {QUICK_REACTIONS.map((emoji) => (
+                  <div className="mt-1 inline-flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-md">
+                    {INSTAGRAM_QUICK_REACTIONS.map((emoji) => (
                       <button
                         key={emoji}
                         type="button"
@@ -643,11 +639,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           void onToggleReaction(msg, emoji);
                           setReactingMsgId(null);
                         }}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-[17px] transition hover:scale-125 hover:bg-[var(--accent-soft)]"
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-[18px] transition hover:scale-125 hover:bg-[var(--accent-soft)]"
                       >
                         {emoji}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      aria-label="Choose any emoji reaction"
+                      onClick={() => {
+                        setReactingMsgId(null);
+                        setReactionPickerForMsg(msg);
+                        setEmojiSearch('');
+                        setPickerTab('emoji');
+                        setShowEmojiPicker(true);
+                      }}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg)] text-[var(--text-muted)] transition hover:bg-[var(--accent-soft)] hover:text-[var(--text)]"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
                   </div>
                 )}
 
@@ -829,7 +839,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowEmojiPicker((v) => !v)}
+                  onClick={() => {
+                    setReactionPickerForMsg(null);
+                    setShowEmojiPicker((v) => !v);
+                  }}
                   title="Emojis & Islamic stickers"
                   aria-label="Emojis and stickers"
                   className="flex h-9 w-9 items-center justify-center rounded-[12px] border transition"
@@ -878,83 +891,231 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </p>
             )}
 
-            {/* Emoji & Islamic Sticker Drawer */}
+            {/* Full Categorized Emoji & All-Moods Sticker Drawer */}
             {showEmojiPicker && (
               <div className="rounded-[16px] border border-[var(--border)] bg-[var(--bg)] p-2.5">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="flex gap-1.5">
-                    {(['emoji', 'sticker'] as const).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setPickerTab(t)}
-                        className="rounded-full px-3 py-1 text-[11.5px] font-semibold"
-                        style={
-                          pickerTab === t
-                            ? {
-                                backgroundColor: 'var(--accent)',
-                                color: 'var(--accent-contrast)',
-                              }
-                            : {
-                                backgroundColor: 'var(--surface)',
-                                color: 'var(--text-muted)',
-                              }
-                        }
-                      >
-                        {t === 'emoji' ? 'Emojis' : 'Islamic Stickers'}
-                      </button>
-                    ))}
+                    {reactionPickerForMsg ? (
+                      <span className="rounded-full bg-[var(--gold-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--gold)]">
+                        React to {reactionPickerForMsg.sender_name}
+                      </span>
+                    ) : (
+                      (['emoji', 'sticker'] as const).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setPickerTab(t)}
+                          className="rounded-full px-3 py-1 text-[11.5px] font-semibold"
+                          style={
+                            pickerTab === t
+                              ? {
+                                  backgroundColor: 'var(--accent)',
+                                  color: 'var(--accent-contrast)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--surface)',
+                                  color: 'var(--text-muted)',
+                                }
+                          }
+                        >
+                          {t === 'emoji' ? 'Emojis' : 'Stickers (42)'}
+                        </button>
+                      ))
+                    )}
                   </div>
                   <button
                     type="button"
                     aria-label="Close picker"
-                    onClick={() => setShowEmojiPicker(false)}
+                    onClick={() => {
+                      setShowEmojiPicker(false);
+                      setReactionPickerForMsg(null);
+                    }}
                     className="p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
-                {pickerTab === 'emoji' ? (
-                  <div className="grid grid-cols-8 gap-1">
-                    {EMOJI_LIST.map((em) => (
-                      <button
-                        key={em}
-                        type="button"
-                        onClick={() => {
-                          setText((prev) => prev + em);
-                          inputRef.current?.focus();
-                        }}
-                        className="flex h-9 items-center justify-center rounded-[10px] text-[20px] transition hover:bg-[var(--accent-soft)]"
-                      >
-                        {em}
-                      </button>
-                    ))}
+                {pickerTab === 'emoji' || reactionPickerForMsg ? (
+                  <div className="space-y-2">
+                    {/* Search box */}
+                    <div className="flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                      <input
+                        type="text"
+                        value={emojiSearch}
+                        onChange={(e) => setEmojiSearch(e.target.value)}
+                        placeholder="Search emojis (love, laugh, mosque, chai…)"
+                        className="w-full bg-transparent text-[12px] outline-none placeholder:text-[var(--text-muted)]"
+                      />
+                      {emojiSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setEmojiSearch('')}
+                          className="text-[var(--text-muted)]"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Category icon pills */}
+                    {!emojiSearch.trim() && (
+                      <div className="flex gap-1 overflow-x-auto pb-0.5">
+                        {EMOJI_CATEGORIES.map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setEmojiCategory(cat.id)}
+                            title={cat.label}
+                            className="shrink-0 rounded-full border px-2.5 py-1 text-[12px] font-semibold"
+                            style={
+                              emojiCategory === cat.id
+                                ? {
+                                    borderColor: 'var(--accent)',
+                                    backgroundColor: 'var(--accent-soft)',
+                                    color: 'var(--text)',
+                                  }
+                                : {
+                                    borderColor: 'transparent',
+                                    backgroundColor: 'var(--surface)',
+                                    color: 'var(--text-muted)',
+                                  }
+                            }
+                          >
+                            {cat.icon} {cat.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Emoji grid */}
+                    <div className="grid max-h-[195px] grid-cols-8 gap-0.5 overflow-y-auto pr-0.5">
+                      {(() => {
+                        const q = emojiSearch.trim().toLowerCase();
+                        const list = q
+                          ? EMOJI_CATEGORIES.flatMap((c) => c.items).filter(
+                              (it) => it.tags.includes(q) || it.char.includes(q)
+                            )
+                          : EMOJI_CATEGORIES.find((c) => c.id === emojiCategory)?.items ?? [];
+
+                        if (list.length === 0) {
+                          return (
+                            <p className="col-span-8 py-4 text-center text-[12px] text-[var(--text-muted)]">
+                              No emojis match “{emojiSearch}”
+                            </p>
+                          );
+                        }
+
+                        return list.map((it, idx) => (
+                          <button
+                            key={`${it.char}-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              if (reactionPickerForMsg) {
+                                void onToggleReaction(reactionPickerForMsg, it.char);
+                                setReactionPickerForMsg(null);
+                                setShowEmojiPicker(false);
+                              } else {
+                                setText((prev) => prev + it.char);
+                                inputRef.current?.focus();
+                              }
+                            }}
+                            className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
+                          >
+                            {it.char}
+                          </button>
+                        ));
+                      })()}
+                    </div>
                   </div>
                 ) : (
-                  <div className="grid max-h-[210px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
-                    {ISLAMIC_STICKERS.map((s) => (
+                  <div className="space-y-2">
+                    {/* Sticker Pack Tabs */}
+                    <div className="flex gap-1 overflow-x-auto pb-0.5">
+                      {STICKER_PACKS.map((pk) => (
+                        <button
+                          key={pk.id}
+                          type="button"
+                          onClick={() => setStickerPack(pk.id)}
+                          className="shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold"
+                          style={
+                            stickerPack === pk.id
+                              ? {
+                                  borderColor: 'var(--gold)',
+                                  backgroundColor: 'var(--gold-soft)',
+                                  color: 'var(--gold)',
+                                }
+                              : {
+                                  borderColor: 'transparent',
+                                  backgroundColor: 'var(--surface)',
+                                  color: 'var(--text-muted)',
+                                }
+                          }
+                        >
+                          {pk.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Sticker Cards */}
+                    <div className="grid max-h-[190px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+                      {ALL_STICKERS.filter((s) => s.pack === stickerPack).map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={async () => {
+                            await onSendText(s.label, 'sticker', replyingTo?.id ?? null);
+                            setReplyingTo(null);
+                            setShowEmojiPicker(false);
+                          }}
+                          className="rounded-[12px] border px-2.5 py-2 text-center transition hover:scale-[1.02]"
+                          style={{
+                            background: s.bg,
+                            borderColor: s.border,
+                            color: s.text,
+                          }}
+                        >
+                          <div className="text-[18px] leading-none">{s.emoji}</div>
+                          {s.arabic && (
+                            <div
+                              dir="rtl"
+                              className="mt-0.5 text-[14px] leading-snug"
+                              style={{ fontFamily: 'Amiri, Georgia, serif', color: s.subText }}
+                            >
+                              {s.arabic}
+                            </div>
+                          )}
+                          <div className="mt-0.5 truncate text-[10.5px] font-semibold">{s.label}</div>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Custom text sticker maker */}
+                    <div className="flex gap-1.5 pt-1">
+                      <input
+                        type="text"
+                        maxLength={32}
+                        value={customStickerText}
+                        onChange={(e) => setCustomStickerText(e.target.value)}
+                        placeholder="Type your own sticker text…"
+                        className="field flex-1 py-1.5 text-[12px]"
+                      />
                       <button
-                        key={s.id}
                         type="button"
+                        disabled={!customStickerText.trim()}
                         onClick={async () => {
-                          await onSendText(s.label, 'sticker', replyingTo?.id ?? null);
+                          await onSendText(customStickerText.trim(), 'sticker', replyingTo?.id ?? null);
+                          setCustomStickerText('');
                           setReplyingTo(null);
                           setShowEmojiPicker(false);
                         }}
-                        className="rounded-[12px] border border-[var(--gold)]/45 bg-gradient-to-br from-[#1b3024] to-[#111d16] px-2.5 py-2 text-center text-[#eee9db] transition hover:border-[var(--gold)]"
+                        className="btn-primary min-h-[34px] px-3 text-[12px]"
                       >
-                        <div className="text-[16px] leading-none">{s.emoji}</div>
-                        <div
-                          dir="rtl"
-                          className="mt-0.5 text-[14px] leading-snug text-[#ebd08c]"
-                          style={{ fontFamily: 'Amiri, Georgia, serif' }}
-                        >
-                          {s.arabic}
-                        </div>
-                        <div className="truncate text-[10.5px] font-semibold">{s.label}</div>
+                        Send
                       </button>
-                    ))}
+                    </div>
                   </div>
                 )}
               </div>
