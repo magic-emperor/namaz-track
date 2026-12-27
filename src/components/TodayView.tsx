@@ -186,33 +186,34 @@ export const TodayView: React.FC<TodayViewProps> = ({
     window.setTimeout(() => setRangeSavedMsg(null), 3000);
   };
 
-  const handleFetchCityTimes = async () => {
+  const fallbackToCityLookup = async (reason: string) => {
     const targetCity = city.trim();
-    if (!targetCity) {
-      setScheduleMsg('Please enter your city or town name first.');
+    if (targetCity && targetCity.toLowerCase() !== 'current location') {
+      try {
+        const fetched = await fetchPrayerTimesByCity(targetCity, country || 'India');
+        setDraftSchedule(fetched);
+        await onSaveSchedule(fetched);
+        setScheduleMsg(`Updated 12-hour times for ${fetched.city}.`);
+      } catch (e) {
+        setScheduleMsg(e instanceof Error ? e.message : 'Could not fetch prayer times.');
+      } finally {
+        setFetchingTimes(false);
+      }
       return;
     }
-    setScheduleMsg(null);
-    setFetchingTimes(true);
-    try {
-      const fetched = await fetchPrayerTimesByCity(targetCity, country || 'India');
-      setDraftSchedule(fetched);
-      await onSaveSchedule(fetched);
-      setScheduleMsg(`Updated 12-hour times for ${fetched.city}.`);
-    } catch (e) {
-      setScheduleMsg(e instanceof Error ? e.message : 'Could not fetch prayer times.');
-    } finally {
-      setFetchingTimes(false);
-    }
+    setFetchingTimes(false);
+    setScheduleMsg(reason);
   };
 
-  const handleFetchByGPS = () => {
-    if (!navigator.geolocation) {
-      setScheduleMsg('Location is not supported in this browser.');
-      return;
-    }
+  const handleAutoFillTimes = () => {
     setScheduleMsg(null);
     setFetchingTimes(true);
+
+    if (!navigator.geolocation) {
+      void fallbackToCityLookup('Location is not supported in this browser. Type your city/town name above.');
+      return;
+    }
+
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
@@ -228,8 +229,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
         }
       },
       () => {
-        setFetchingTimes(false);
-        setScheduleMsg('Location permission denied. Type your city/town name instead.');
+        void fallbackToCityLookup('Location permission denied. Enable location or type your city/town name above.');
       }
     );
   };
@@ -449,27 +449,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-[1fr_auto] gap-2">
-                <button
-                  type="button"
-                  disabled={fetchingTimes}
-                  onClick={() => void handleFetchCityTimes()}
-                  className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-[12px] px-3 font-semibold text-[13px] transition hover:opacity-92 disabled:opacity-60"
-                  style={{ backgroundColor: 'var(--gold)', color: '#0F1612' }}
-                >
-                  <MapPin className="h-3.5 w-3.5" />
-                  {fetchingTimes ? 'Fetching…' : 'Auto-fill times'}
-                </button>
-                <button
-                  type="button"
-                  disabled={fetchingTimes}
-                  onClick={handleFetchByGPS}
-                  className="min-h-[42px] rounded-[12px] border px-3 font-semibold text-[12.5px] disabled:opacity-60"
-                  style={{ borderColor: 'var(--night-border)', color: 'var(--night-text)' }}
-                >
-                  Use GPS
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={fetchingTimes}
+                onClick={handleAutoFillTimes}
+                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-[12px] px-3 font-semibold text-[13px] transition hover:opacity-92 disabled:opacity-60"
+                style={{ backgroundColor: 'var(--gold)', color: '#0F1612' }}
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                {fetchingTimes ? 'Fetching…' : 'Auto-fill times'}
+              </button>
 
               {scheduleMsg && (
                 <p
