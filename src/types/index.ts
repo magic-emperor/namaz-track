@@ -176,6 +176,9 @@ export interface QuranProgress {
   last_surah: number;
   last_ayah: number;
   reciter: string;
+  last_page?: number;
+  read_lang?: 'arabic' | 'english' | 'both' | 'urdu' | 'hindi';
+  audio_mode?: 'arabic' | 'english' | 'ar-en' | 'urdu' | 'ar-ur';
 }
 
 export interface SharedQuote {

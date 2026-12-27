@@ -14,7 +14,12 @@ export interface AudioAyah {
 }
 
 interface UseQuranAudioParams {
-  onProgressUpdate: (patch: { last_surah?: number; last_ayah?: number; reciter?: string }) => void;
+  onProgressUpdate: (patch: {
+    last_surah?: number;
+    last_ayah?: number;
+    reciter?: string;
+    audio_mode?: AudioMode;
+  }) => void;
 }
 
 async function fetchSingleSurah(url: string): Promise<Array<{ number: number; numberInSurah: number; text: string; audio?: string }>> {
@@ -134,14 +139,21 @@ export function useQuranAudio({ onProgressUpdate }: UseQuranAudioParams) {
   );
 
   const loadSurah = useCallback(
-    async (num: number, reciterId: string, nameEn?: string, nameAr?: string) => {
+    async (
+      num: number,
+      reciterId: string,
+      nameEn?: string,
+      nameAr?: string,
+      initialAyah?: number,
+      initialMode?: AudioMode
+    ) => {
       audioRef.current?.pause();
       setIsPlaying(false);
-      setPlayingIdx(0);
       setLoading(true);
       setError(null);
       setSurahNum(num);
       setReciter(reciterId);
+      if (initialMode) setAudioMode(initialMode);
       if (nameEn) setSurahName(nameEn);
       if (nameAr) setSurahArabic(nameAr);
 
@@ -181,8 +193,19 @@ export function useQuranAudio({ onProgressUpdate }: UseQuranAudioParams) {
             `https://cdn.islamic.network/quran/audio/64/ur.khan/${ar.number}.mp3`,
         }));
 
+        // Resume at exact saved ayah if reopening the saved surah
+        const resumeIdx =
+          initialAyah && initialAyah >= 1 && initialAyah <= merged.length
+            ? initialAyah - 1
+            : 0;
         setAyahs(merged);
-        onProgressUpdate({ last_surah: num, reciter: reciterId });
+        setPlayingIdx(resumeIdx);
+        onProgressUpdate({
+          last_surah: num,
+          last_ayah: merged[resumeIdx]?.numberInSurah ?? 1,
+          reciter: reciterId,
+          ...(initialMode ? { audio_mode: initialMode } : {}),
+        });
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Unable to load audio.');
       } finally {
@@ -218,12 +241,13 @@ export function useQuranAudio({ onProgressUpdate }: UseQuranAudioParams) {
   const switchMode = useCallback(
     (nextMode: AudioMode) => {
       setAudioMode(nextMode);
+      onProgressUpdate({ audio_mode: nextMode });
       if (isPlaying) {
         const lang = nextMode === 'english' ? 'english' : nextMode === 'urdu' ? 'urdu' : 'arabic';
         playSegment(playingIdx, lang);
       }
     },
-    [isPlaying, playSegment, playingIdx]
+    [isPlaying, onProgressUpdate, playSegment, playingIdx]
   );
 
   const stepAyah = useCallback(
