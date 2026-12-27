@@ -163,6 +163,24 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     if (isChatOpen) setUnreadChat(0);
   }, [isChatOpen]);
 
+  // Mark incoming partner messages as "seen" whenever Chat is open
+  useEffect(() => {
+    if (!isChatOpen || demoMode || !user || !supabase) return;
+    const unseen = messages.filter(
+      (m) => m.sender_id && m.sender_id !== user.id && !(m.seen_by ?? []).includes(user.id)
+    );
+    if (unseen.length === 0) return;
+
+    const client = supabase;
+    unseen.forEach((m) => {
+      const nextSeen = Array.from(new Set([...(m.seen_by ?? []), user.id]));
+      setMessages((prev) =>
+        prev.map((x) => (x.id === m.id ? { ...x, seen_by: nextSeen } : x))
+      );
+      void client.from('chat_messages').update({ seen_by: nextSeen }).eq('id', m.id);
+    });
+  }, [demoMode, isChatOpen, messages, user]);
+
   // Supabase Realtime subscriptions for live chat & shared quotes
   useEffect(() => {
     if (demoMode || !user || !supabase) return;
@@ -195,6 +213,8 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
                   ? 'Sent a video'
                   : msg.kind === 'voice'
                   ? 'Sent a voice note'
+                  : msg.kind === 'sticker'
+                  ? `Sent a sticker: ${msg.body}`
                   : msg.body;
               const preview = notifPrefs.showPreview ? rawPreview : 'Open to view';
               const title = isQ ? `New question from ${msg.sender_name}` : `${msg.sender_name}`;
@@ -203,6 +223,16 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
               sendBrowserNotification(title, preview);
             }
           }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'chat_messages' },
+        (payload) => {
+          const updated = payload.new as ChatMessage;
+          setMessages((prev) =>
+            prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m))
+          );
         }
       )
       .on(
@@ -252,7 +282,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
   const sendTextMessage = useCallback(
     async (
       body: string,
-      kind: Extract<ChatKind, 'text' | 'question'> = 'text',
+      kind: Extract<ChatKind, 'text' | 'question' | 'sticker'> = 'text',
       replyToId?: string | null
     ): Promise<string | null> => {
       const clean = body.trim();
@@ -265,6 +295,8 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
           kind,
           body: clean,
           reply_to_id: replyToId ?? null,
+          reactions: {},
+          seen_by: [],
           created_at: new Date().toISOString(),
         };
         const next = [...messages, created];
@@ -446,6 +478,36 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     [demoMode, messages, senderName, sharedQuotes, user]
   );
 
+  const toggleReaction = useCallback(
+    async (msg: ChatMessage, emoji: string) => {
+      const actorId = user?.id ?? senderName;
+      const currentMap: Record<string, string[]> = { ...(msg.reactions ?? {}) };
+      const existing = currentMap[emoji] ?? [];
+      const hasReacted = existing.includes(actorId);
+      const nextList = hasReacted ? existing.filter((id) => id !== actorId) : [...existing, actorId];
+      if (nextList.length === 0) {
+        delete currentMap[emoji];
+      } else {
+        currentMap[emoji] = nextList;
+      }
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, reactions: currentMap } : m))
+      );
+
+      if (demoMode) {
+        persistDemo(
+          messages.map((m) => (m.id === msg.id ? { ...m, reactions: currentMap } : m)),
+          sharedQuotes
+        );
+        return;
+      }
+      if (!supabase) return;
+      await supabase.from('chat_messages').update({ reactions: currentMap }).eq('id', msg.id);
+    },
+    [demoMode, messages, senderName, sharedQuotes, user?.id]
+  );
+
   const totalStorageBytes = messages.reduce((sum, m) => sum + (m.media_size ?? 0), 0);
 
   return {
@@ -463,6 +525,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     reload: loadAll,
     sendTextMessage,
     sendMediaMessage,
+    toggleReaction,
     deleteMessage,
     addSharedQuote,
   };

@@ -475,6 +475,7 @@ export const App: React.FC = () => {
               uploading={chat.uploading}
               onSendText={chat.sendTextMessage}
               onSendMedia={chat.sendMediaMessage}
+              onToggleReaction={chat.toggleReaction}
               onDeleteMessage={chat.deleteMessage}
             />
           )}

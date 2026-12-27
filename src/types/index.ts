@@ -193,7 +193,7 @@ export interface SharedQuote {
   created_at: string;
 }
 
-export type ChatKind = 'text' | 'photo' | 'video' | 'voice' | 'question';
+export type ChatKind = 'text' | 'photo' | 'video' | 'voice' | 'question' | 'sticker';
 
 export interface ChatMessage {
   id: string;
@@ -206,6 +206,8 @@ export interface ChatMessage {
   media_size?: number | null;
   duration_sec?: number | null;
   reply_to_id?: string | null;
+  reactions?: Record<string, string[]>;
+  seen_by?: string[];
   created_at: string;
 }
 
