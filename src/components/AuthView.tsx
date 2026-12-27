@@ -11,16 +11,19 @@ import { SiteFooter } from './SiteFooter';
 interface AuthViewProps {
   isSupabaseConfigured: boolean;
   onSignIn: (email: string, password: string, preferredName?: string) => Promise<{ error: string | null }>;
+  onSwitchAccount: (account: SavedAccount) => Promise<{ error: string | null; needsPassword?: boolean }>;
   onEnterDemo: () => void;
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({
   isSupabaseConfigured,
   onSignIn,
+  onSwitchAccount,
   onEnterDemo,
 }) => {
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => loadSavedAccounts());
   const [selected, setSelected] = useState<SavedAccount | null>(null);
+  const [switchingEmail, setSwitchingEmail] = useState<string | null>(null);
   const [showEmailForm, setShowEmailForm] = useState<boolean>(() => loadSavedAccounts().length === 0);
   const [email, setEmail] = useState('');
   const [preferredName, setPreferredName] = useState('');
@@ -28,11 +31,23 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const pickAccount = (account: SavedAccount) => {
+  const pickAccount = async (account: SavedAccount) => {
+    setError(null);
+    if (account.refreshToken && account.accessToken) {
+      setSwitchingEmail(account.email);
+      const res = await onSwitchAccount(account);
+      setSwitchingEmail(null);
+      if (!res.error) return;
+      if (!res.needsPassword) {
+        setError(res.error);
+        return;
+      }
+      setSavedAccounts(loadSavedAccounts());
+      setError(res.error);
+    }
     setSelected(account);
     setEmail(account.email);
     setPassword('');
-    setError(null);
     setShowEmailForm(false);
   };
 
@@ -122,28 +137,43 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 key={account.email}
                 role="button"
                 tabIndex={0}
-                onClick={() => pickAccount(account)}
+                onClick={() => void pickAccount(account)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    pickAccount(account);
+                    void pickAccount(account);
                   }
                 }}
                 className="card flex min-h-[58px] w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:border-[var(--accent)]"
               >
-                <span className="font-display text-[21px] leading-tight text-[var(--text)]">
-                  {account.name}
-                </span>
+                <div>
+                  <div className="font-display text-[21px] leading-tight text-[var(--text)]">
+                    {account.name}
+                  </div>
+                  <div className="text-[11.5px] text-[var(--text-muted)]">
+                    {switchingEmail === account.email
+                      ? 'Switching…'
+                      : account.refreshToken
+                      ? 'Tap to switch instantly'
+                      : 'Sign in once to enable quick switch'}
+                  </div>
+                </div>
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label={`Remove ${account.name} from this device`}
-                    onClick={(e) => handleForget(e, account.email)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                  <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
+                  {switchingEmail === account.email ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${account.name} from this device`}
+                        onClick={(e) => handleForget(e, account.email)}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                      <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
+                    </>
+                  )}
                 </div>
               </div>
             ))}

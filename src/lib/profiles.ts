@@ -3,6 +3,8 @@ export interface SavedAccount {
   name: string;
   lastUsedAt: string;
   nameLocked?: boolean;
+  accessToken?: string;
+  refreshToken?: string;
 }
 
 const SAVED_ACCOUNTS_KEY = 'journey-saved-accounts-v1';
@@ -49,7 +51,8 @@ function writeSavedAccounts(accounts: SavedAccount[]): void {
 export function rememberAccount(
   email: string,
   preferredName?: string,
-  nameLocked?: boolean
+  nameLocked?: boolean,
+  tokens?: { accessToken?: string; refreshToken?: string }
 ): SavedAccount[] {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail) return loadSavedAccounts();
@@ -58,12 +61,32 @@ export function rememberAccount(
   const previous = existing.find((a) => a.email.toLowerCase() === cleanEmail);
   const name = preferredName?.trim() || previous?.name || deriveDisplayName(cleanEmail);
   const locked = nameLocked ?? previous?.nameLocked ?? false;
+  const accessToken = tokens?.accessToken ?? previous?.accessToken;
+  const refreshToken = tokens?.refreshToken ?? previous?.refreshToken;
 
   const next: SavedAccount[] = [
-    { email: cleanEmail, name, lastUsedAt: new Date().toISOString(), nameLocked: locked },
+    {
+      email: cleanEmail,
+      name,
+      lastUsedAt: new Date().toISOString(),
+      nameLocked: locked,
+      accessToken,
+      refreshToken,
+    },
     ...existing.filter((a) => a.email.toLowerCase() !== cleanEmail),
   ];
 
+  writeSavedAccounts(next);
+  return next;
+}
+
+export function clearAccountSession(email: string): SavedAccount[] {
+  const cleanEmail = email.trim().toLowerCase();
+  const next = loadSavedAccounts().map((a) =>
+    a.email.toLowerCase() === cleanEmail
+      ? { ...a, accessToken: undefined, refreshToken: undefined }
+      : a
+  );
   writeSavedAccounts(next);
   return next;
 }

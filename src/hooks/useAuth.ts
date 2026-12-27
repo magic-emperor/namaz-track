@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { isDisplayNameLocked, rememberAccount } from '../lib/profiles';
+import {
+  clearAccountSession,
+  forgetAccount,
+  isDisplayNameLocked,
+  loadSavedAccounts,
+  rememberAccount,
+  type SavedAccount,
+} from '../lib/profiles';
 
 const DEMO_ACTIVE_KEY = 'journey-demo-active';
 const DEMO_NAME_KEY = 'journey-demo-name-v1';
@@ -9,6 +16,7 @@ const DEMO_NAME_KEY = 'journey-demo-name-v1';
 export function useAuth() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => loadSavedAccounts());
   const [demoMode, setDemoMode] = useState<boolean>(() => {
     if (isSupabaseConfigured) return false;
     try {
@@ -27,6 +35,19 @@ export function useAuth() {
     return { name: 'Preview', locked: false };
   });
 
+  const syncAccountCache = useCallback((nextSession: Session | null) => {
+    const u = nextSession?.user;
+    if (!u?.email || !nextSession) return;
+    const metaName =
+      typeof u.user_metadata?.display_name === 'string' ? u.user_metadata.display_name : undefined;
+    const metaLocked = u.user_metadata?.name_locked === true ? true : undefined;
+    const updated = rememberAccount(u.email, metaName, metaLocked, {
+      accessToken: nextSession.access_token,
+      refreshToken: nextSession.refresh_token,
+    });
+    setSavedAccounts(updated);
+  }, []);
+
   useEffect(() => {
     if (!supabase) {
       setLoading(false);
@@ -34,16 +55,6 @@ export function useAuth() {
     }
 
     let mounted = true;
-
-    const syncAccountCache = (nextSession: Session | null) => {
-      const u = nextSession?.user;
-      if (!u?.email) return;
-      const metaName = typeof u.user_metadata?.display_name === 'string'
-        ? u.user_metadata.display_name
-        : undefined;
-      const metaLocked = u.user_metadata?.name_locked === true ? true : undefined;
-      rememberAccount(u.email, metaName, metaLocked);
-    };
 
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
@@ -63,7 +74,7 @@ export function useAuth() {
       mounted = false;
       listener.subscription.unsubscribe();
     };
-  }, []);
+  }, [syncAccountCache]);
 
   const signIn = useCallback(async (email: string, password: string, preferredName?: string) => {
     if (!supabase) {
@@ -77,7 +88,7 @@ export function useAuth() {
 
     const cleanName = preferredName?.trim();
     const userObj = data.user;
-    if (userObj?.email) {
+    if (userObj?.email && data.session) {
       const alreadyLocked =
         userObj.user_metadata?.name_locked === true || isDisplayNameLocked(userObj.email);
       const existingMetaName =
@@ -89,17 +100,76 @@ export function useAuth() {
         const nextMeta = await supabase.auth.updateUser({
           data: { display_name: cleanName, name_locked: false },
         });
-        if (nextMeta.data.user && data.session) {
-          setSession({ ...data.session, user: nextMeta.data.user });
-        }
-        rememberAccount(userObj.email, cleanName, false);
+        const nextUser = nextMeta.data.user ?? userObj;
+        const nextSession = { ...data.session, user: nextUser };
+        setSession(nextSession);
+        setSavedAccounts(
+          rememberAccount(userObj.email, cleanName, false, {
+            accessToken: nextSession.access_token,
+            refreshToken: nextSession.refresh_token,
+          })
+        );
       } else {
-        rememberAccount(userObj.email, existingMetaName || undefined, alreadyLocked);
+        setSavedAccounts(
+          rememberAccount(userObj.email, existingMetaName || undefined, alreadyLocked, {
+            accessToken: data.session.access_token,
+            refreshToken: data.session.refresh_token,
+          })
+        );
       }
     }
 
     return { error: null };
   }, []);
+
+  /**
+   * Instagram-style instant switch using saved device session tokens (no password required!).
+   */
+  const switchToSavedAccount = useCallback(
+    async (account: SavedAccount): Promise<{ error: string | null; needsPassword?: boolean }> => {
+      if (!supabase) return { error: 'Supabase is not configured.' };
+      if (!account.refreshToken || !account.accessToken) {
+        return { error: 'Please sign in once to save this account for quick switching.', needsPassword: true };
+      }
+
+      // Preserve the current account's latest tokens BEFORE switching away (do NOT revoke via signOut)
+      if (session?.user?.email) {
+        syncAccountCache(session);
+      }
+
+      const { data, error } = await supabase.auth.setSession({
+        access_token: account.accessToken,
+        refresh_token: account.refreshToken,
+      });
+
+      if (error || !data.session) {
+        setSavedAccounts(clearAccountSession(account.email));
+        return {
+          error: 'Saved session expired — please enter your password once to reconnect.',
+          needsPassword: true,
+        };
+      }
+
+      setSession(data.session);
+      syncAccountCache(data.session);
+      return { error: null };
+    },
+    [session, syncAccountCache]
+  );
+
+  const removeSavedAccount = useCallback((email: string) => {
+    setSavedAccounts(forgetAccount(email));
+  }, []);
+
+  /**
+   * Opens the sign-in screen to add/switch accounts WITHOUT revoking the current account's saved session.
+   */
+  const openAccountSwitcher = useCallback(() => {
+    if (session?.user?.email) {
+      syncAccountCache(session);
+    }
+    setSession(null);
+  }, [session, syncAccountCache]);
 
   const updateDisplayName = useCallback(
     async (newName: string): Promise<string | null> => {
@@ -129,9 +199,15 @@ export function useAuth() {
       });
       if (error) return error.message;
       if (data.user) {
-        setSession((prev) => (prev ? { ...prev, user: data.user } : prev));
+        const nextSession = { ...session, user: data.user };
+        setSession(nextSession);
         if (data.user.email) {
-          rememberAccount(data.user.email, clean, true);
+          setSavedAccounts(
+            rememberAccount(data.user.email, clean, true, {
+              accessToken: nextSession.access_token,
+              refreshToken: nextSession.refresh_token,
+            })
+          );
         }
       }
       return null;
@@ -149,9 +225,12 @@ export function useAuth() {
       setDemoMode(false);
       return;
     }
+    if (session?.user?.email) {
+      setSavedAccounts(clearAccountSession(session.user.email));
+    }
     if (!supabase) return;
-    await supabase.auth.signOut();
-  }, [demoMode]);
+    await supabase.auth.signOut({ scope: 'local' });
+  }, [demoMode, session?.user?.email]);
 
   const enterDemoMode = useCallback(() => {
     try {
@@ -168,10 +247,14 @@ export function useAuth() {
     user,
     session,
     loading,
+    savedAccounts,
     demoMode,
     demoName,
     isSupabaseConfigured,
     signIn,
+    switchToSavedAccount,
+    removeSavedAccount,
+    openAccountSwitcher,
     updateDisplayName,
     signOut,
     enterDemoMode,

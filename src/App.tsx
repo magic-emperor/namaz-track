@@ -212,6 +212,7 @@ export const App: React.FC = () => {
       <AuthView
         isSupabaseConfigured={auth.isSupabaseConfigured}
         onSignIn={auth.signIn}
+        onSwitchAccount={auth.switchToSavedAccount}
         onEnterDemo={auth.enterDemoMode}
       />
     );
@@ -571,12 +572,15 @@ export const App: React.FC = () => {
               userEmail={auth.user?.email}
               displayName={displayName}
               nameLocked={nameLocked}
+              savedAccounts={auth.savedAccounts}
               demoMode={auth.demoMode}
               settings={tracker.settings}
               themePreference={theme.preference}
               onBack={() => navigate('more')}
               onChangeTheme={theme.setPreference}
               onUpdateDisplayName={auth.updateDisplayName}
+              onSwitchAccount={auth.switchToSavedAccount}
+              onOpenAccountSwitcher={auth.openAccountSwitcher}
               onUpdateSettings={tracker.updateSettings}
               onExportJson={tracker.exportJson}
               onResetDemo={tracker.resetDemo}
