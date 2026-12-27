@@ -173,6 +173,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
   // ================= NOTES TAB =================
   const [surahInput, setSurahInput] = useState('');
+  const [showSurahDropdown, setShowSurahDropdown] = useState(false);
   const [ayahRange, setAyahRange] = useState('');
   const [pagesRead, setPagesRead] = useState('');
   const [minutesRead, setMinutesRead] = useState('');
@@ -790,10 +791,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
             </div>
           )}
 
-          <p className="text-center text-[11.5px] text-[var(--text-muted)]">
+          <p className="text-center text-[11.5px] font-medium text-[var(--text-muted)]">
             {isRtlReading
-              ? 'Swipe left → right for next page · right → left for previous'
-              : 'Swipe right → left for next page · left → right for previous'}
+              ? 'Next page ←  ·  Swipe right for next, left for previous  ·  → Prev page'
+              : '← Prev page  ·  Swipe left for next, right for previous  ·  Next page →'}
           </p>
 
           {mushafContent}
@@ -1126,19 +1127,94 @@ export const QuranView: React.FC<QuranViewProps> = ({
                   }}
                   className="mt-2 space-y-2.5"
                 >
-                  <input
-                    list="surah-suggestions"
-                    value={surahInput}
-                    onChange={(e) => setSurahInput(e.target.value)}
-                    required
-                    placeholder="Surah name (e.g., Al-Mulk)"
-                    className="field text-[14px]"
-                  />
-                  <datalist id="surah-suggestions">
-                    {POPULAR_SURAHS.map((s) => (
-                      <option key={s} value={s} />
-                    ))}
-                  </datalist>
+                  {/* Custom themed Surah picker dropdown (replaces ugly native datalist) */}
+                  <div className="relative">
+                    <div className="flex items-center gap-2 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-3.5 focus-within:border-[var(--accent)]">
+                      <input
+                        value={surahInput}
+                        onFocus={() => setShowSurahDropdown(true)}
+                        onChange={(e) => {
+                          setSurahInput(e.target.value);
+                          setShowSurahDropdown(true);
+                        }}
+                        required
+                        placeholder="Surah name (e.g., Al-Mulk)"
+                        className="min-h-[44px] flex-1 bg-transparent text-[14px] text-[var(--text)] focus:outline-none"
+                      />
+                      {surahInput ? (
+                        <button
+                          type="button"
+                          aria-label="Clear Surah"
+                          onClick={() => {
+                            setSurahInput('');
+                            setShowSurahDropdown(true);
+                          }}
+                          className="p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      ) : (
+                        <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                      )}
+                    </div>
+
+                    {showSurahDropdown && (
+                      <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 max-h-[220px] overflow-y-auto rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
+                        {(surahs.length > 0
+                          ? surahs
+                              .filter((s) => {
+                                const q = surahInput.trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  s.englishName.toLowerCase().includes(q) ||
+                                  s.englishNameTranslation.toLowerCase().includes(q) ||
+                                  String(s.number) === q
+                                );
+                              })
+                              .slice(0, 20)
+                          : POPULAR_SURAHS.filter((name) =>
+                              name.toLowerCase().includes(surahInput.trim().toLowerCase())
+                            ).map((name, i) => ({
+                              number: i + 1,
+                              englishName: name,
+                              name: '',
+                              englishNameTranslation: '',
+                            }))
+                        ).map((s) => (
+                          <button
+                            key={s.englishName}
+                            type="button"
+                            onClick={() => {
+                              setSurahInput(s.englishName);
+                              setShowSurahDropdown(false);
+                            }}
+                            className="flex w-full items-center justify-between rounded-[11px] px-3 py-2 text-left text-[13.5px] transition hover:bg-[var(--accent-soft)]"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="tabular-nums text-[11px] font-semibold text-[var(--accent)]">
+                                {s.number}
+                              </span>
+                              <span className="truncate font-semibold text-[var(--text)]">
+                                {s.englishName}
+                              </span>
+                            </div>
+                            {s.name && (
+                              <span dir="rtl" className="ml-2 shrink-0 text-[15px] text-[var(--gold)]">
+                                {s.name}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setShowSurahDropdown(false)}
+                          className="mt-1 w-full rounded-[10px] border-t border-[var(--border)] py-1.5 text-center text-[12px] font-semibold text-[var(--text-muted)] hover:text-[var(--text)]"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <div className="grid grid-cols-3 gap-2">
                     <input
                       value={ayahRange}
