@@ -1,95 +1,104 @@
 # My Journey to Allah 🌙
 
-A serene, offline-ready daily Salah, Tahajjud, Sadqah & reflection tracker built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **Supabase**.
+A calm, offline-ready Islamic daily Salah, Tahajjud, Sadqah, Quran & community PWA built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **Supabase**.
 
 > Consistency over perfection. Every Salah is a step closer to Allah.
 
-The original single-file prototype is preserved untouched in [`journey-to-allah/`](./journey-to-allah) for reference.
+- **Live App:** [namaz-track-ruddy.vercel.app](https://namaz-track-ruddy.vercel.app)
+- **Original Prototype:** Preserved untouched in [`journey-to-allah/`](./journey-to-allah) for reference.
 
 ---
 
-## Features
+## Key Features
 
-- **Five Daily Prayers (Salah)** — Fajr, Dhuhr, Asr, Maghrib, and Isha with Arabic script labels and an interactive 7-day strip.
-- **Excused Days** — Neither breaks nor adds to your streak, and is exempt from Tahajjud Sadqah.
-- **Streaks** — Tracks your current and longest full-day streaks while keeping today forgiving until the day ends.
-- **Tahajjud & Dynamic Sadqah Ledger** — Tahajjud counts for the date you wake up on (before Fajr). Pending Sadqah is always calculated dynamically from your counting start date so edits can never double-charge. Overpayments automatically count as credit toward future nights.
-- **Reflection Journal** — Daily gratitude, dua, spiritual connection rating (1–5), and tomorrow's intention.
-- **History & Insights** — Monthly prayer heatmap calendar (tap any date to edit), per-prayer consistency breakdown, last 7 days bar chart, and monthly trend chart.
-- **Settings & Personalization** — Custom Sadqah rate per missed night, currency selector (INR, USD, GBP, EUR, SAR, AED, PKR, BDT), adjustable counting start date, Hijri date toggle (Umm al-Qura), Light / Night / Auto themes, and one-tap JSON backup export.
-- **Offline-First & Installable PWA** — Local pending queue saves immediately and syncs to Supabase when back online. Includes web manifest, icons, and service worker caching.
-- **Interactive Preview Mode** — If Supabase environment variables are not configured yet, the app opens with a sample preview mode stored only in your browser.
+### 1. Today Dashboard (`Today`)
+- **Daily Reminder** card at the very top (random Quranic verse or Islamic reminder with shuffle & bookmark).
+- **Signature Day Arc** showing all 5 daily prayers (`Fajr`, `Dhuhr`, `Asr`, `Maghrib`, `Isha`) turning gold as completed, with big centered percentage & count.
+- **12-Hour Next-Salah Countdown Timer** ticking every second in **AM/PM** format.
+  - Set times manually with our custom **12-hour AM/PM picker**, auto-fill by **any city/town worldwide** (OpenStreetMap Nominatim + Aladhan Karachi method), or tap **Use GPS**.
+- **Salah Checklist with Prayed Timestamp** — tapping **Done** records the exact current 12-hour time (`Done · 5:24 PM`).
+- **Tahajjud Night Card** — deep forest card (`I prayed it` / `Not last night`), tracked separately from your 5 fard prayers.
+- **Periods & Excused Days Pointer** — single-tap `Mark today as excused` plus a multi-day **period date range picker**. Excused days keep streaks safe and carry no Sadqah charge.
+- **Scalable Daily Plan & Alarms** — add Nafl prayers, Quran reading, work, or personal tasks with a custom 12-hour alarm, progress bar, category filter pills, and collapsible **Completed** section.
+
+### 2. Progress & Analytics (`Progress`)
+- **Monthly Consistency %** night-card hero with progress bar and active streak.
+- 2×2 stat tiles with clear explanations (**Full days**, **Longest streak**, **Tahajjud**, **Prayers done**).
+- Interactive monthly **Calendar** with selected-day preview card & quick **Edit** button.
+- **Each Salah** consistency breakdown bars (`Fajr`–`Isha`).
+- **This week** dot matrix (filled gold: prayed · ring: missed · dashed: upcoming/excused).
+- Labeled **Last 7 days** bar chart.
+
+### 3. Complete 604-Page Quran Reader & Background Audio (`Quran`)
+- **Read Page Mode** — authentic ornamental **Madinah Mushaf** double-bordered frame (`Amiri` Arabic font + ornate `﴿١﴾` ayah markers) across **all 604 pages**.
+  - **Verified Official Editions Only:** Arabic (`quran-uthmani`), English (**The Noble Qur'an** by Dr. Al-Hilali & Dr. Muhsin Khan — `en.hilali`), `AR + EN`, Urdu (`ur.jalandhry`), and Hindi (`hi.hindi`). *(Unverified auto-transliterated Roman Urdu was intentionally omitted to prevent errors in the Quran.)*
+  - **Natural Book-Direction Swiping:** Arabic/Urdu swipes right → next page, left → previous page. English/AR+EN/Hindi swipes left → next page, right → previous page.
+  - **Fullscreen Reading Mode**, Jump to Surah (1–114), Jump to Page (1–604), and `A-`/`A+` font scaling.
+- **Background Listen Mode** — global audio player with floating mini bar across all tabs and lock-screen **`MediaSession`** controls.
+  - Modes: `Arabic` (Alafasy / Husary / Sudais), `English` (`en.walk`), `Arabic + EN`, `Urdu` (`ur.khan`), and `Arabic + UR` sequential ayah playback.
+- **My Notes** — custom searchable Surah dropdown, personal reading log, pages/minutes stats, and **Best Verses (30)**.
+
+### 4. Private Realtime Chat (`Chat`)
+- Powered by **Supabase Realtime** (instant delivery, no refresh needed).
+- Filter pills: **`All` · `Questions` · `Media`**.
+- **Ask a Question** mode highlights Deen questions in gold and sends an alert.
+- **Swipe left** on any message (or tap Reply) to quote/reply directly to older messages, questions, or media.
+- **Private Media Sharing** via private Supabase Storage bucket (`chat-media` + 1-hour signed URLs):
+  - **Photos:** max **5 MB** *(auto-compressed client-side to ~400 KB)* + fullscreen lightbox & Save button.
+  - **Videos:** max **15 MB** *(inline player + Save button)*.
+  - **Voice Notes:** built-in mic recorder (max **5 MB**) with **custom waveform player**, seekable bars, playback speed (`1×` / `1.5×` / `2×`), and Download button.
+- Custom themed **Delete confirmation modal** (no ugly browser popups).
+
+### 5. More Hub (`More`)
+- **Reflect** — daily gratitude, *What I learned today*, dua, 1–5 connection rating, and tomorrow's intention (saves as you type).
+- **Sadqah** — calculated dynamically in **Indian Rupees (`₹ INR`)** so edits never double-charge; toggleable On/Off, custom payment history, and `Your choices`.
+- **Quran Quotes & Reminders** — 54+ curated ayahs & reminders (`Library · Shared · Bookmarks`). Sharing a quote notifies the other person live.
+- **Tasbih** — digital dhikr counter with vibration + **`+ Add Tasbih`** creator for custom dhikr names and repeat counts.
+- **Notifications Customizer** — toggle each alert type individually (**Prayer times**, **Daily alarms**, **New Quran quotes**, **Deen questions**, **Regular chat messages**), message preview toggle, sound chime toggle, **5 accent colors**, compact/detailed style, duration (`3s`/`5s`/`8s`), live preview, and test button.
+- **Settings** — Light / Dark / Auto theme, Hijri date toggle, INR Sadqah rules, custom calendar date picker, **Export backup (JSON)**, and **Switch profile / Sign out**.
+- **Chat Media Storage Meter** (`X used / 1 GB free tier`).
 
 ---
 
-## Rules the App Follows
+## Auth & Privacy Model
 
-- A Tahajjud night counts for the date you **wake up on** (before that day's Fajr).
-- An unticked Tahajjud costs your configured Sadqah rate (default `₹10`) once that date has passed, or immediately when you tap **I missed it**.
-- Counting begins on your `start_date` (set to your first sign-in date; editable in Settings).
-- The Sadqah balance is **calculated dynamically, never stored**, so editing past days never double-charges.
-- An **Excused day** neither breaks nor adds to the streak and carries no Sadqah charge.
+- **Persistent Sessions:** Stay signed in until you explicitly tap **Switch profile / Sign out**.
+- **Device-Saved Account Picker:** Fresh devices show a clean Email + Password form (zero hardcoded names). Once signed in on a device, only previously signed-in account name(s) appear there for quick access.
+- **Strict Row Level Security (RLS):**
+  - **Private per user:** `entries`, `payments`, `user_settings`, `quran_logs`, `quran_progress`, `saved_quotes`, `prayer_schedules`, `daily_plans`.
+  - **Shared between authenticated members:** `chat_messages`, `shared_quotes`, `discussions`, `discussion_messages`, and private `chat-media` Storage bucket.
 
 ---
 
-## Quick Start
+## Supabase Migrations
 
-### 1. Install & run locally
+Applied in order to project `my-journey-to-allah` (`ap-south-1`, Mumbai):
+1. [`0001_initial_schema.sql`](./supabase/migrations/0001_initial_schema.sql) — `entries`, `payments`, `user_settings`, triggers, RLS.
+2. [`0002_upgrade_from_prototype.sql`](./supabase/migrations/0002_upgrade_from_prototype.sql) — non-destructive upgrade path from the original prototype.
+3. [`0003_deen_quran_quotes_discussions.sql`](./supabase/migrations/0003_deen_quran_quotes_discussions.sql) — `sadqah_enabled`, `quran_logs`, `saved_quotes`, `discussions`, `discussion_messages`.
+4. [`0004_v2_timers_quran_chat_media.sql`](./supabase/migrations/0004_v2_timers_quran_chat_media.sql) — `prayer_schedules`, `daily_plans`, `quran_progress`, `shared_quotes`, `chat_messages`, private `chat-media` bucket, Realtime publication.
+
+---
+
+## Local Development & Verification
+
 ```bash
 pnpm install
-pnpm dev
+pnpm dev          # Start local dev server
+pnpm typecheck    # Strict TypeScript check
+pnpm test         # Vitest unit tests (dates, streaks, Sadqah, 12-hr timers)
+pnpm build        # Production build + PWA service worker in dist/
 ```
 
-Without a `.env` file, you can click **Open Interactive Preview** to test the full UI immediately with local sample data.
-
-### 2. Set up Supabase (free)
-1. Create a project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor** and run [`supabase/migrations/0001_initial_schema.sql`](./supabase/migrations/0001_initial_schema.sql).
-   *(Upgrading from the original `journey-to-allah/schema.sql`? Run [`0002_upgrade_from_prototype.sql`](./supabase/migrations/0002_upgrade_from_prototype.sql) instead.)*
-3. Go to **Authentication → Users → Add user** and create one account per person (tick **Auto Confirm User**).
-4. Go to **Authentication → Sign In / Providers** and turn **OFF** *"Allow new users to sign up"*.
-5. Copy `.env.example` to `.env` and fill in your **Project URL** and **publishable (anon) key** (never the `service_role` secret key):
-   ```env
-   VITE_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
-   VITE_SUPABASE_ANON_KEY=YOUR-PUBLISHABLE-ANON-KEY
-   ```
-
-> **Free-tier note:** Supabase pauses free projects after 7 days without activity; restore them anytime from the Supabase dashboard.
-
-### 3. Build, test & typecheck
-```bash
-pnpm test        # Run Vitest unit tests (streaks, Sadqah, dates)
-pnpm typecheck   # Strict TypeScript check
-pnpm build       # Production build + PWA service worker in dist/
-pnpm preview     # Preview production build locally
+Copy `.env.example` to `.env` with:
+```env
+VITE_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+VITE_SUPABASE_ANON_KEY=YOUR-PUBLISHABLE-KEY
 ```
 
 ---
 
-## Deploying
+## Branch Workflow & Deployment
 
-This is a static SPA + PWA with zero server runtime required. Deploy free to **Vercel**, **Cloudflare Pages**, or **Netlify**:
-
-1. Push this repo to GitHub.
-2. Connect the repo in your host of choice.
-3. Build command: `pnpm build` · Output directory: `dist`.
-4. Add environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-
-On your phone, open the deployed URL and choose **Share → Add to Home Screen** (iOS) or **Menu → Install App** (Android).
-
----
-
-## Project Structure
-
-```text
-├── journey-to-allah/          # Original single-file prototype (kept for reference)
-├── supabase/
-│   ├── migrations/            # Fresh schema + prototype upgrade migration
-│   └── README.md              # Step-by-step Supabase setup
-├── public/                    # SVG/PNG PWA icons
-└── src/
-    ├── types/                 # Domain & DB TypeScript types
-    ├── lib/                   # Date/Hijri helpers, streak & Sadqah math, Supabase client, tests
-    ├── hooks/                 # useAuth, useTheme, useTracker (optimistic offline queue)
-    └── components/            # Header, BottomNav, Auth, Today, WeekStrip, History, Sadqah, Settings
-```
+- Hosted on **Vercel** (`pnpm build` → `dist/`) with **Supabase** backend.
+- Every new change is developed on a feature branch (`feat/...` or `fix/...`), verified (`typecheck` + `test` + `build`), pushed for a **Vercel Preview URL**, and merged to `main` via Pull Request so rollback is always one click away.
