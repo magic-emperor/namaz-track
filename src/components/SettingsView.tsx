@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Lock, Pencil } from 'lucide-react';
+import { ArrowLeft, Lock, Pencil, UserPlus } from 'lucide-react';
 import type { ThemePreference, UserSettings } from '../types';
+import type { SavedAccount } from '../lib/profiles';
 import { DatePickerField } from './DatePickerField';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -9,12 +10,15 @@ interface SettingsViewProps {
   userEmail?: string;
   displayName?: string | null;
   nameLocked: boolean;
+  savedAccounts: SavedAccount[];
   demoMode: boolean;
   settings: UserSettings;
   themePreference: ThemePreference;
   onBack: () => void;
   onChangeTheme: (next: ThemePreference) => void;
   onUpdateDisplayName: (nextName: string) => Promise<string | null>;
+  onSwitchAccount: (account: SavedAccount) => Promise<{ error: string | null; needsPassword?: boolean }>;
+  onOpenAccountSwitcher: () => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => Promise<string | null>;
   onExportJson: () => void;
   onResetDemo: () => void;
@@ -26,12 +30,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   userEmail,
   displayName,
   nameLocked,
+  savedAccounts,
   demoMode,
   settings,
   themePreference,
   onBack,
   onChangeTheme,
   onUpdateDisplayName,
+  onSwitchAccount,
+  onOpenAccountSwitcher,
   onUpdateSettings,
   onExportJson,
   onResetDemo,
@@ -320,13 +327,74 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         )}
 
+        {/* Quick Switch Accounts (Instagram-style, no password needed once logged in) */}
+        {!demoMode && (
+          <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2">
+            <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Switch account
+            </div>
+            <div className="space-y-1.5">
+              {savedAccounts.map((acc) => {
+                const isCurrent = userEmail?.toLowerCase() === acc.email.toLowerCase();
+                return (
+                  <div
+                    key={acc.email}
+                    className="flex items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-[14px] font-semibold text-[var(--text)]">
+                        {acc.name}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        {isCurrent
+                          ? 'Active now'
+                          : acc.refreshToken
+                          ? 'Instant switch · no password'
+                          : 'Password needed once'}
+                      </div>
+                    </div>
+                    {isCurrent ? (
+                      <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                        Active
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await onSwitchAccount(acc);
+                          if (res.needsPassword) {
+                            onOpenAccountSwitcher();
+                          } else if (res.error) {
+                            showSaved(res.error);
+                          }
+                        }}
+                        className="rounded-full border border-[var(--accent)] px-3 py-1 text-[12px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                      >
+                        Switch
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={onOpenAccountSwitcher}
+              className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]/50"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Add or switch account
+            </button>
+          </div>
+        )}
+
         <button
           type="button"
           onClick={onSignOut}
           className="min-h-[48px] w-full rounded-[14px] font-semibold text-[14px] transition"
           style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
         >
-          {demoMode ? 'Exit preview' : 'Switch profile / Sign out'}
+          {demoMode ? 'Exit preview' : 'Sign out of this account'}
         </button>
 
         <p className="pt-1 text-center text-[11.5px] text-[var(--text-muted)]">
