@@ -41,7 +41,8 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     online: boolean;
     name: string;
     typing: boolean;
-  }>({ online: false, name: '', typing: false });
+    recording: boolean;
+  }>({ online: false, name: '', typing: false, recording: false });
   const presenceChannelRef = useRef<RealtimeChannel | null>(null);
   const toastHideTimerRef = useRef<number | null>(null);
   const toastRemoveTimerRef = useRef<number | null>(null);
@@ -237,10 +238,15 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     presenceChannelRef.current = channel;
 
     const syncPresence = () => {
-      const state = channel.presenceState<{ name?: string; typing?: boolean }>();
+      const state = channel.presenceState<{
+        name?: string;
+        typing?: boolean;
+        recording?: boolean;
+      }>();
       let foundOnline = false;
       let foundName = '';
       let foundTyping = false;
+      let foundRecording = false;
 
       for (const [key, metas] of Object.entries(state)) {
         if (key === user.id || !Array.isArray(metas) || metas.length === 0) continue;
@@ -248,9 +254,15 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
         const latest = metas[metas.length - 1];
         if (latest?.name) foundName = latest.name;
         if (latest?.typing) foundTyping = true;
+        if (latest?.recording) foundRecording = true;
       }
 
-      setPartnerStatus({ online: foundOnline, name: foundName, typing: foundTyping });
+      setPartnerStatus({
+        online: foundOnline,
+        name: foundName,
+        typing: foundTyping,
+        recording: foundRecording,
+      });
     };
 
     channel
@@ -259,7 +271,12 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
       .on('presence', { event: 'leave' }, syncPresence)
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
-          void channel.track({ name: senderName, typing: false, at: Date.now() });
+          void channel.track({
+            name: senderName,
+            typing: false,
+            recording: false,
+            at: Date.now(),
+          });
         }
       });
 
@@ -273,7 +290,16 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     (isTyping: boolean) => {
       const ch = presenceChannelRef.current;
       if (!ch || demoMode || !user) return;
-      void ch.track({ name: senderName, typing: isTyping, at: Date.now() });
+      void ch.track({ name: senderName, typing: isTyping, recording: false, at: Date.now() });
+    },
+    [demoMode, senderName, user]
+  );
+
+  const setRecordingStatus = useCallback(
+    (isRecording: boolean) => {
+      const ch = presenceChannelRef.current;
+      if (!ch || demoMode || !user) return;
+      void ch.track({ name: senderName, typing: false, recording: isRecording, at: Date.now() });
     },
     [demoMode, senderName, user]
   );
@@ -621,6 +647,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     totalStorageBytes,
     partnerStatus,
     setTyping,
+    setRecordingStatus,
     reload: loadAll,
     sendTextMessage,
     sendMediaMessage,

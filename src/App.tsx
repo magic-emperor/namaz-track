@@ -48,6 +48,18 @@ export const App: React.FC = () => {
   const nameLocked = auth.demoMode
     ? auth.demoName.locked
     : isDisplayNameLocked(auth.user?.email, metaLocked);
+  const partnerNickname = useMemo(() => {
+    if (auth.demoMode) {
+      try {
+        return localStorage.getItem('journey-partner-name-demo');
+      } catch {
+        return null;
+      }
+    }
+    return typeof auth.user?.user_metadata?.partner_name === 'string'
+      ? auth.user.user_metadata.partner_name
+      : null;
+  }, [auth.demoMode, auth.user?.user_metadata?.partner_name]);
   const senderName = displayName || auth.user?.email?.split('@')[0] || 'Member';
 
   const notif = useNotificationPrefs();
@@ -487,6 +499,7 @@ export const App: React.FC = () => {
           {activeTab === 'today' && (
             <TodayView
               today={tracker.today}
+              userKey={auth.user?.id ?? 'demo'}
               selectedDay={tracker.selectedDay}
               entries={tracker.entries}
               settings={tracker.settings}
@@ -539,11 +552,13 @@ export const App: React.FC = () => {
             <ChatView
               currentUserId={auth.user?.id}
               currentSenderName={senderName}
+              partnerNickname={partnerNickname}
               messages={chat.messages}
               mediaUrls={chat.mediaUrls}
               uploading={chat.uploading}
               partnerStatus={chat.partnerStatus}
               onTypingChange={chat.setTyping}
+              onRecordingChange={chat.setRecordingStatus}
               onSendText={chat.sendTextMessage}
               onSendMedia={chat.sendMediaMessage}
               onToggleReaction={handleToggleReactionWithAlert}
@@ -644,6 +659,7 @@ export const App: React.FC = () => {
               today={tracker.today}
               userEmail={auth.user?.email}
               displayName={displayName}
+              partnerName={partnerNickname}
               nameLocked={nameLocked}
               savedAccounts={auth.savedAccounts}
               demoMode={auth.demoMode}
@@ -652,6 +668,7 @@ export const App: React.FC = () => {
               onBack={() => navigate('more')}
               onChangeTheme={theme.setPreference}
               onUpdateDisplayName={auth.updateDisplayName}
+              onUpdatePartnerName={auth.updatePartnerName}
               onSwitchAccount={auth.switchToSavedAccount}
               onOpenAccountSwitcher={auth.openAccountSwitcher}
               onUpdateSettings={tracker.updateSettings}

@@ -215,6 +215,32 @@ export function useAuth() {
     [demoMode, demoName.locked, session]
   );
 
+  const updatePartnerName = useCallback(
+    async (newPartnerName: string): Promise<string | null> => {
+      const clean = newPartnerName.trim().slice(0, 24);
+      if (demoMode) {
+        try {
+          if (clean) localStorage.setItem('journey-partner-name-demo', clean);
+          else localStorage.removeItem('journey-partner-name-demo');
+        } catch {
+          // Ignore
+        }
+        return null;
+      }
+      if (!supabase || !session?.user) return 'Not signed in.';
+      const { data, error } = await supabase.auth.updateUser({
+        data: { partner_name: clean || null },
+      });
+      if (error) return error.message;
+      if (data.user) {
+        const nextSession = { ...session, user: data.user };
+        setSession(nextSession);
+      }
+      return null;
+    },
+    [demoMode, session]
+  );
+
   const signOut = useCallback(async () => {
     if (demoMode) {
       try {
@@ -256,6 +282,7 @@ export function useAuth() {
     removeSavedAccount,
     openAccountSwitcher,
     updateDisplayName,
+    updatePartnerName,
     signOut,
     enterDemoMode,
   };
