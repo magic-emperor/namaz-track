@@ -92,6 +92,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const messageById = useMemo(() => {
@@ -109,7 +110,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [filter, messages]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [visibleMessages.length]);
 
   useEffect(() => {
@@ -342,7 +345,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       <p className="mb-3 text-[12px] text-[var(--text-muted)]">{filterHint}</p>
 
       {/* Messages List */}
-      <div className="flex-1 space-y-3 overflow-x-hidden overflow-y-auto pb-4">
+      <div
+        ref={listRef}
+        className="flex-1 space-y-3 overflow-x-hidden overflow-y-auto pb-4 max-h-[calc(100dvh-290px)]"
+      >
         {visibleMessages.length === 0 ? (
           <div className="card p-6 text-center text-[14px] text-[var(--text-muted)]">
             {filter === 'questions'

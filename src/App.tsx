@@ -173,10 +173,15 @@ export const App: React.FC = () => {
         <div
           role="alertdialog"
           aria-modal="true"
-          className={`fixed inset-x-4 top-4 z-50 mx-auto max-w-[400px] night-card p-4 shadow-xl transition-all duration-[650ms] ease-out ${
-            planner.alarmClosing ? 'pointer-events-none -translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
+          className={`fixed inset-x-4 top-4 z-50 mx-auto max-w-[400px] overflow-hidden rounded-[22px] border p-4 shadow-2xl backdrop-blur-md transition-all duration-[650ms] ease-out ${
+            planner.alarmClosing
+              ? 'pointer-events-none -translate-y-2 opacity-0'
+              : 'translate-y-0 opacity-100'
           }`}
-          style={{ borderColor: accentInfo.bg }}
+          style={{
+            background: 'linear-gradient(145deg, rgba(28,46,36,0.97), rgba(16,26,20,0.98))',
+            borderColor: accentInfo.bg,
+          }}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
@@ -244,16 +249,32 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Customizable Live Toast Banner */}
+      {/* Upgraded Sleek Live Toast Banner */}
       {chat.toast && !planner.activeAlarm && (
         <div
           role="status"
-          className={`fixed inset-x-4 top-4 z-40 mx-auto max-w-[400px] card border-2 p-3.5 shadow-lg transition-all duration-[650ms] ease-out ${
-            chat.toast.closing ? 'pointer-events-none -translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
+          className={`fixed inset-x-4 top-3.5 z-40 mx-auto max-w-[400px] overflow-hidden rounded-[20px] border shadow-2xl backdrop-blur-md transition-all duration-[650ms] ease-out ${
+            chat.toast.closing
+              ? 'pointer-events-none -translate-y-2 opacity-0'
+              : 'translate-y-0 opacity-100'
           }`}
-          style={{ borderColor: accentInfo.bg }}
+          style={{
+            background: 'linear-gradient(145deg, rgba(24,38,30,0.96), rgba(15,24,19,0.98))',
+            borderColor: `${accentInfo.bg}66`,
+          }}
         >
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-3 px-3.5 py-3">
+            <span
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+              style={{
+                backgroundColor: `${accentInfo.bg}24`,
+                border: `1px solid ${accentInfo.bg}66`,
+                color: accentInfo.bg,
+              }}
+              aria-hidden="true"
+            >
+              <Bell className="h-4.5 w-4.5" />
+            </span>
             <button
               type="button"
               onClick={() => {
@@ -266,24 +287,31 @@ export const App: React.FC = () => {
               className="min-w-0 flex-1 text-left"
             >
               <div
-                className="text-[12px] font-bold"
-                style={{ color: accentInfo.border }}
+                className="text-[11px] font-bold uppercase tracking-wider"
+                style={{ color: accentInfo.bg }}
               >
                 {chat.toast.title}
               </div>
               {notif.prefs.style === 'detailed' && (
-                <div className="truncate text-[13px] text-[var(--text)]">{chat.toast.body}</div>
+                <div className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-[#EEE9DB]">
+                  {chat.toast.body}
+                </div>
               )}
             </button>
             <button
               type="button"
               onClick={chat.dismissToast}
               aria-label="Dismiss notification"
-              className="p-1 text-[var(--text-muted)]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/8 text-[#B6C2B7] transition hover:bg-white/15 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
+          <div
+            className="h-[3px] w-full"
+            style={{ backgroundColor: `${accentInfo.bg}AA` }}
+            aria-hidden="true"
+          />
         </div>
       )}
 
@@ -440,7 +468,6 @@ export const App: React.FC = () => {
               prefs={notif.prefs}
               onUpdate={notif.updatePrefs}
               onBack={() => navigate('more')}
-              onSendPreviewToast={(t, b) => chat.showToast(t, b)}
             />
           )}
 
@@ -463,7 +490,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          <SiteFooter />
+          {activeTab !== 'chat' && <SiteFooter />}
         </main>
       )}
 

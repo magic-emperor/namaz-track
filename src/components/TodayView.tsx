@@ -401,6 +401,59 @@ export const TodayView: React.FC<TodayViewProps> = ({
         onTogglePrayer={togglePrayer}
       />
 
+      {/* Celebratory 5/5 inline card (stays visible even after modal is closed) */}
+      {isSelectedToday &&
+        !entry.x &&
+        PRAYERS.every((_, idx) => Boolean(entry.p?.[idx])) && (
+          <section
+            className="card overflow-hidden border-[var(--gold)] p-4"
+            style={{
+              background:
+                'linear-gradient(135deg, var(--gold-soft) 0%, var(--surface) 60%, var(--accent-soft) 100%)',
+            }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--gold)]">
+                  Alhamdulillah · 5 of 5 Done
+                </div>
+                <h2 className="mt-0.5 font-display text-[20px] leading-snug text-[var(--text)]">
+                  Well done — you made it today!
+                </h2>
+                <p className="mt-1 text-[13px] leading-snug text-[var(--text-muted)]">
+                  May Allah accept all your prayers and grant every heartfelt wish.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCompletionVerse((prev) => getRandomHeartwarmingVerse(prev.key));
+                  setShowAllDoneModal(true);
+                }}
+                aria-label="Open celebration card"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--gold)] bg-[var(--surface)] text-[var(--gold)] transition hover:opacity-85"
+              >
+                <RefreshCw className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)]/80 px-3.5 py-2.5">
+              <p
+                dir="rtl"
+                className="text-right text-[18px] leading-loose text-[var(--text)]"
+                style={{ fontFamily: 'Amiri, Georgia, serif' }}
+              >
+                {completionVerse.arabic}
+              </p>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--text)]">
+                “{completionVerse.translation}”
+              </p>
+              <p className="mt-1 text-[11px] font-semibold text-[var(--gold)]">
+                {completionVerse.reference}
+              </p>
+            </div>
+          </section>
+        )}
+
       {/* Live 12-Hour Next Prayer Countdown Timer */}
       <section className="night-card p-4">
         <div className="flex items-center justify-between gap-2">
