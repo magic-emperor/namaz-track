@@ -455,14 +455,25 @@ export const App: React.FC = () => {
         syncState={tracker.syncState}
         pendingCount={tracker.pendingCount}
         demoMode={auth.demoMode}
+        currentEmail={auth.user?.email}
         displayName={displayName}
         nameLocked={nameLocked}
+        savedAccounts={auth.savedAccounts}
         isDark={theme.isDark}
         isHome={activeTab === 'today'}
         isSettingsOpen={activeTab === 'settings'}
         onGoHome={() => navigate('today')}
         onToggleTheme={handleToggleTheme}
         onOpenSettings={() => navigate(activeTab === 'settings' ? 'today' : 'settings')}
+        onGoToAddAccount={() => {
+          navigate('settings');
+          window.setTimeout(() => {
+            document
+              .getElementById('settings-switch-account')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 120);
+        }}
+        onSwitchAccount={auth.switchToSavedAccount}
         onRetrySync={() => void tracker.flushPending()}
       />
 
