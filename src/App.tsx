@@ -609,9 +609,11 @@ export const App: React.FC = () => {
               onGoBack={() => navigate('today')}
               mediaUrls={chat.mediaUrls}
               uploading={chat.uploading}
+              uploadProgress={chat.uploadProgress}
               partnerStatus={chat.partnerStatus}
               onTypingChange={chat.setTyping}
               onRecordingChange={chat.setRecordingStatus}
+              onVideoRelayPurged={chat.markVideoRelayPurged}
               onSendText={async (body, kind, replyId) => {
                 const err = await chat.sendTextMessage(body, kind, replyId);
                 if (!err) {

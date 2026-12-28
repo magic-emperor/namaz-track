@@ -205,6 +205,20 @@ export interface SharedQuote {
 
 export type ChatKind = 'text' | 'photo' | 'video' | 'voice' | 'question' | 'sticker';
 
+export interface VideoRelayMeta {
+  relayId: string;
+  prefix: string;
+  chunks: string[];
+  chunkCount: number;
+  chunkSize: number;
+  totalSize: number;
+  mime: string;
+  thumbPath?: string | null;
+  status: 'available' | 'purged';
+  downloadedBy?: string[];
+  purgedAt?: string | null;
+}
+
 export interface ChatMessage {
   id: string;
   sender_id?: string;
@@ -218,13 +232,15 @@ export interface ChatMessage {
   reply_to_id?: string | null;
   reactions?: Record<string, string[]>;
   seen_by?: string[];
+  video_relay?: VideoRelayMeta | null;
   created_at: string;
 }
 
 export const MEDIA_LIMITS = {
-  photoBytes: 5 * 1024 * 1024, // 5 MB (auto-compressed client-side to ~400 KB)
-  videoBytes: 50 * 1024 * 1024, // 50 MB (maximum allowed on Supabase Free Tier)
-  voiceBytes: 5 * 1024 * 1024, // 5 MB (~8-10 min compressed audio)
+  photoBytes: 5 * 1024 * 1024, // 5 MB (auto-compressed client-side to ~400 KB, kept permanently)
+  videoBytes: 50 * 1024 * 1024, // 50 MB (direct permanent upload for Duas)
+  relayVideoBytes: 250 * 1024 * 1024, // 250 MB (Chat chunked temporary relay, auto-deleted after download)
+  voiceBytes: 5 * 1024 * 1024, // 5 MB (~8-10 min compressed audio, kept permanently)
 } as const;
 
 export interface QuranLog {

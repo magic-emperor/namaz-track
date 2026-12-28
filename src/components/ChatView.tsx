@@ -30,6 +30,7 @@ import {
   type ChatSticker,
 } from '../lib/emojiCatalog';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
+import { RelayVideoCard } from './RelayVideoCard';
 import { ConfirmModal } from './ConfirmModal';
 
 interface ChatViewProps {
@@ -44,6 +45,7 @@ interface ChatViewProps {
   onGoBack: () => void;
   mediaUrls: Record<string, string>;
   uploading: boolean;
+  uploadProgress?: number | null;
   partnerStatus: { online: boolean; name: string; typing: boolean; recording: boolean };
   onTypingChange: (isTyping: boolean) => void;
   onRecordingChange: (isRecording: boolean) => void;
@@ -58,6 +60,7 @@ interface ChatViewProps {
     caption?: string,
     durationSec?: number
   ) => Promise<string | null>;
+  onVideoRelayPurged: (msgId: string) => void;
   onToggleReaction: (msg: ChatMessage, emoji: string) => Promise<void>;
   onDeleteMessage: (msg: ChatMessage) => Promise<void>;
 }
@@ -94,11 +97,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onGoBack,
   mediaUrls,
   uploading,
+  uploadProgress = null,
   partnerStatus,
   onTypingChange,
   onRecordingChange,
   onSendText,
   onSendMedia,
+  onVideoRelayPurged,
   onToggleReaction,
   onDeleteMessage,
 }) => {
@@ -675,39 +680,50 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     </div>
                   )}
 
-                  {/* Video Card */}
-                  {msg.kind === 'video' && (
-                    <div className="mb-1.5 overflow-hidden rounded-[14px] border border-black/15 bg-black">
-                      {url ? (
-                        <>
-                          <video
-                            src={url}
-                            controls
-                            playsInline
-                            preload="metadata"
-                            className="max-h-[280px] w-full bg-black"
-                          />
-                          <div className="flex items-center justify-between bg-[var(--night)] px-3 py-1.5 text-[11px] text-[var(--night-text)]">
-                            <span className="tabular-nums">
-                              Video{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
-                            </span>
-                            <a
-                              href={url}
-                              download="shared-video"
-                              className="inline-flex items-center gap-1 font-semibold text-[var(--gold)] hover:underline"
-                            >
-                              <Download className="h-3 w-3" />
-                              Save
-                            </a>
+                  {/* Video Card (temporary chunked relay for new videos, legacy direct player for older videos) */}
+                  {msg.kind === 'video' &&
+                    (msg.video_relay ? (
+                      <RelayVideoCard
+                        msg={msg}
+                        isMine={isMine}
+                        thumbUrl={
+                          (msg.video_relay.thumbPath && mediaUrls[msg.video_relay.thumbPath]) ||
+                          url
+                        }
+                        onPurgedLocally={onVideoRelayPurged}
+                      />
+                    ) : (
+                      <div className="mb-1.5 overflow-hidden rounded-[14px] border border-black/15 bg-black">
+                        {url ? (
+                          <>
+                            <video
+                              src={url}
+                              controls
+                              playsInline
+                              preload="metadata"
+                              className="max-h-[280px] w-full bg-black"
+                            />
+                            <div className="flex items-center justify-between bg-[var(--night)] px-3 py-1.5 text-[11px] text-[var(--night-text)]">
+                              <span className="tabular-nums">
+                                Video{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
+                              </span>
+                              <a
+                                href={url}
+                                download="shared-video"
+                                className="inline-flex items-center gap-1 font-semibold text-[var(--gold)] hover:underline"
+                              >
+                                <Download className="h-3 w-3" />
+                                Save
+                              </a>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="px-6 py-8 text-center text-[12px] text-white/75">
+                            Loading video…
                           </div>
-                        </>
-                      ) : (
-                        <div className="px-6 py-8 text-center text-[12px] text-white/75">
-                          Loading video…
-                        </div>
-                      )}
-                    </div>
-                  )}
+                        )}
+                      </div>
+                    ))}
 
                   {/* Custom Voice Note Player */}
                   {msg.kind === 'voice' && (
@@ -868,9 +884,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {uploading && (
-        <div className="mx-2.5 mb-1.5 flex shrink-0 items-center gap-2 rounded-[12px] bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent)]">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Uploading securely…
+        <div className="mx-2.5 mb-1.5 shrink-0 rounded-[12px] bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent)]">
+          <div className="flex items-center gap-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <span>
+              {uploadProgress !== null
+                ? `Uploading video relay… ${uploadProgress}%`
+                : 'Uploading securely…'}
+            </span>
+          </div>
+          {uploadProgress !== null && (
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/15">
+              <div
+                className="h-full rounded-full bg-[var(--accent)] transition-all duration-200"
+                style={{ width: `${uploadProgress}%` }}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -1297,7 +1327,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         className="flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-left text-[13px] font-semibold text-[var(--text)] transition hover:bg-[var(--accent-soft)]"
                       >
                         <Video className="h-4 w-4 text-[var(--gold)]" />
-                        <span>Video (50 MB)</span>
+                        <span>Video (250 MB)</span>
                       </button>
                     </div>
                   )}
