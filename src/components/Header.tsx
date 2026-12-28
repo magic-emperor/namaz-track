@@ -9,6 +9,7 @@ interface HeaderProps {
   demoMode: boolean;
   currentEmail?: string | null;
   displayName?: string | null;
+  myAvatarUrl?: string | null;
   nameLocked?: boolean;
   savedAccounts: SavedAccount[];
   isDark: boolean;
@@ -28,6 +29,7 @@ export const Header: React.FC<HeaderProps> = ({
   demoMode,
   currentEmail,
   displayName,
+  myAvatarUrl,
   nameLocked,
   savedAccounts,
   isDark,
@@ -113,9 +115,20 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenSettings}
             title={nameLocked ? displayName : 'Tap to edit your display name (1 edit left)'}
-            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] py-0.5 pl-0.5 pr-2.5 text-[11px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)]"
           >
-            {displayName}
+            {myAvatarUrl ? (
+              <img
+                src={myAvatarUrl}
+                alt=""
+                className="h-5 w-5 rounded-full object-cover"
+              />
+            ) : (
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[10px] font-bold">
+                {displayName[0]?.toUpperCase()}
+              </span>
+            )}
+            <span>{displayName}</span>
           </button>
         )}
         {renderStatus()}

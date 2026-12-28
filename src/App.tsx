@@ -8,6 +8,8 @@ import { useDeen } from './hooks/useDeen';
 import { usePlanner } from './hooks/usePlanner';
 import { useChat } from './hooks/useChat';
 import { useDuas } from './hooks/useDuas';
+import { usePushSubscription } from './hooks/usePushSubscription';
+import { useUserProfiles } from './hooks/useUserProfiles';
 import { useQuranProgress } from './hooks/useQuranProgress';
 import { useQuranAudio } from './hooks/useQuranAudio';
 import { NOTIF_ACCENT_HEX, useNotificationPrefs } from './hooks/useNotificationPrefs';
@@ -73,6 +75,8 @@ export const App: React.FC = () => {
   const senderName = displayName || auth.user?.email?.split('@')[0] || 'Member';
 
   const notif = useNotificationPrefs();
+  const push = usePushSubscription(auth.user, auth.demoMode);
+  const profiles = useUserProfiles(auth.user, displayName, auth.demoMode);
   const tracker = useTracker({ user: auth.user, demoMode: auth.demoMode });
   const partnerNickname = tracker.settings.partner_name ?? null;
   const deen = useDeen({ user: auth.user, displayName, demoMode: auth.demoMode });
@@ -174,27 +178,24 @@ export const App: React.FC = () => {
 
     if (newlyDoneIdx >= 0) {
       if (nextDoneCount === 5) {
-        void duas.emitActivity(
-          'all_prayers',
-          `${senderName} completed all 5 prayers!`,
-          'Alhamdulillah — Fajr to Isha all done today.'
-        );
+        const t = `${senderName} completed all 5 prayers!`;
+        const b = 'Alhamdulillah — Fajr to Isha all done today.';
+        void duas.emitActivity('all_prayers', t, b);
+        void push.sendPushToPartner({ title: t, body: b, tag: 'all-prayers', url: '/' });
       } else {
         const pName = PRAYERS[newlyDoneIdx];
-        void duas.emitActivity(
-          'prayer',
-          `${senderName} completed ${pName}`,
-          `${nextDoneCount} of 5 prayers done today.`
-        );
+        const t = `${senderName} completed ${pName}`;
+        const b = `${nextDoneCount} of 5 prayers done today.`;
+        void duas.emitActivity('prayer', t, b);
+        void push.sendPushToPartner({ title: t, body: b, tag: `prayer-${pName}`, url: '/' });
       }
     }
 
     if (prevT !== true && draft.t === true) {
-      void duas.emitActivity(
-        'tahajjud',
-        `${senderName} prayed Tahajjud`,
-        'MashAllah — night prayer completed.'
-      );
+      const t = `${senderName} prayed Tahajjud`;
+      const b = 'MashAllah — night prayer completed.';
+      void duas.emitActivity('tahajjud', t, b);
+      void push.sendPushToPartner({ title: t, body: b, tag: 'tahajjud', url: '/' });
     }
   };
 
@@ -495,6 +496,7 @@ export const App: React.FC = () => {
           demoMode={auth.demoMode}
           currentEmail={auth.user?.email}
           displayName={displayName}
+          myAvatarUrl={profiles.myAvatarUrl}
           nameLocked={nameLocked}
           savedAccounts={auth.savedAccounts}
           isDark={theme.isDark}
@@ -580,6 +582,7 @@ export const App: React.FC = () => {
               currentUserId={auth.user?.id}
               currentSenderName={senderName}
               partnerNickname={partnerNickname}
+              partnerAvatarUrl={profiles.partnerAvatarUrl}
               messages={chat.messages}
               hasMoreOlder={chat.hasMoreOlder}
               loadingOlder={chat.loadingOlder}
@@ -590,8 +593,40 @@ export const App: React.FC = () => {
               partnerStatus={chat.partnerStatus}
               onTypingChange={chat.setTyping}
               onRecordingChange={chat.setRecordingStatus}
-              onSendText={chat.sendTextMessage}
-              onSendMedia={chat.sendMediaMessage}
+              onSendText={async (body, kind, replyId) => {
+                const err = await chat.sendTextMessage(body, kind, replyId);
+                if (!err) {
+                  const title =
+                    kind === 'question' ? `Question from ${senderName}` : senderName;
+                  const preview =
+                    kind === 'sticker' ? `Sent a sticker: ${body}` : body;
+                  void push.sendPushToPartner({
+                    title,
+                    body: preview,
+                    tag: 'journey-chat',
+                    url: '/?tab=chat',
+                  });
+                }
+                return err;
+              }}
+              onSendMedia={async (file, kind, caption, dur) => {
+                const err = await chat.sendMediaMessage(file, kind, caption, dur);
+                if (!err) {
+                  const label =
+                    kind === 'photo'
+                      ? 'Sent a photo'
+                      : kind === 'video'
+                      ? 'Sent a video'
+                      : 'Sent a voice note';
+                  void push.sendPushToPartner({
+                    title: senderName,
+                    body: caption?.trim() ? `${label}: ${caption.trim()}` : label,
+                    tag: 'journey-chat',
+                    url: '/?tab=chat',
+                  });
+                }
+                return err;
+              }}
               onToggleReaction={handleToggleReactionWithAlert}
               onDeleteMessage={chat.deleteMessage}
             />
@@ -680,6 +715,8 @@ export const App: React.FC = () => {
           {activeTab === 'notifications' && (
             <NotificationSettingsView
               prefs={notif.prefs}
+              pushSubscribed={push.pushSubscribed}
+              onEnablePush={push.subscribeDevice}
               onUpdate={notif.updatePrefs}
               onBack={() => navigate('more')}
             />
@@ -690,6 +727,10 @@ export const App: React.FC = () => {
               today={tracker.today}
               userEmail={auth.user?.email}
               displayName={displayName}
+              myAvatarUrl={profiles.myAvatarUrl}
+              uploadingAvatar={profiles.uploadingAvatar}
+              onUploadAvatar={profiles.uploadAvatar}
+              onRemoveAvatar={profiles.removeAvatar}
               partnerName={partnerNickname}
               nameLocked={nameLocked}
               savedAccounts={auth.savedAccounts}

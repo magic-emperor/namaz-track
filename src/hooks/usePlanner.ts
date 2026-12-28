@@ -18,6 +18,7 @@ const DEMO_PLANNER_KEY = 'journey-demo-planner-v1';
 const STOPPED_OVERDUE_KEY = 'journey-stopped-overdue-v1';
 const ALARM_FADE_MS = 650;
 const OVERDUE_DELAY_MIN = 30;
+const OVERDUE_MAX_MIN = 90; // Stop nagging once a prayer is more than 90 min past (e.g. never alert Dhuhr at 10:54 PM!)
 const OVERDUE_SNOOZE_MIN = 15;
 
 interface ActiveAlarm {
@@ -222,15 +223,23 @@ export function usePlanner({ user, demoMode, notifPrefs, entries, entriesReady }
             }
           }
 
-          // Delayed 30-min check-in reminder if prayer is still unmarked & day not excused
+          // Delayed check-in reminder ONLY within realistic window (30–90 min after prayer, before next prayer starts)
           if (!stoppedToday.has(name)) {
             const schedMin = timeToMinutes(time);
+            const nextPrayerRow = prayerRows[idx + 1];
+            const nextSchedMin = nextPrayerRow ? timeToMinutes(nextPrayerRow[1]) : 24 * 60;
             const lateMin = nowMinutes - schedMin;
+            const withinWindow =
+              lateMin >= OVERDUE_DELAY_MIN &&
+              lateMin <= OVERDUE_MAX_MIN &&
+              nowMinutes < nextSchedMin;
             const snoozeUntil = overdueSnoozeUntilRef.current[overdueKey];
             const shouldFireInitial =
-              lateMin >= OVERDUE_DELAY_MIN && !overdueFiredRef.current.has(overdueKey);
+              withinWindow && !overdueFiredRef.current.has(overdueKey);
             const shouldFireSnooze =
-              typeof snoozeUntil === 'number' && now.getTime() >= snoozeUntil;
+              withinWindow &&
+              typeof snoozeUntil === 'number' &&
+              now.getTime() >= snoozeUntil;
 
             if (shouldFireInitial || shouldFireSnooze) {
               overdueFiredRef.current.add(overdueKey);
@@ -243,12 +252,13 @@ export function usePlanner({ user, demoMode, notifPrefs, entries, entriesReady }
                 time12h: t12,
                 kind: 'overdue',
                 prayerName: name,
-                overdueMinutes: Math.max(OVERDUE_DELAY_MIN, lateMin),
+                overdueMinutes: lateMin,
               });
               if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
               sendBrowserNotification(
-                `${name} reminder (${lateMin} min late)`,
-                `Have you prayed ${name} (${t12})? Open to remind again or stop for today.`
+                `${name} · Gentle Reminder`,
+                `It's been ${lateMin} min since ${name} (${t12}). Have you prayed yet?`,
+                `overdue-${name}`
               );
             }
           }

@@ -10,12 +10,16 @@ import {
 
 interface NotificationSettingsViewProps {
   prefs: NotificationPrefs;
+  pushSubscribed: boolean;
+  onEnablePush: () => Promise<void>;
   onUpdate: (patch: Partial<NotificationPrefs>) => void;
   onBack: () => void;
 }
 
 export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> = ({
   prefs,
+  pushSubscribed,
+  onEnablePush,
   onUpdate,
   onBack,
 }) => {
@@ -71,22 +75,28 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
               <div className="text-[14px] font-semibold text-[var(--text)]">Device alerts</div>
               <div className="text-[12px] text-[var(--text-muted)]">
                 {browserPerm === 'granted'
-                  ? 'Allowed in browser'
+                  ? pushSubscribed
+                    ? 'Closed-app Web Push active ✓'
+                    : 'Allowed — tap Sync Push to register'
                   : browserPerm === 'denied'
                   ? 'Blocked in browser settings'
                   : browserPerm === 'unsupported'
                   ? 'Not supported here'
-                  : 'Tap Enable to allow alerts'}
+                  : 'Tap Enable for closed-app alerts'}
               </div>
             </div>
           </div>
-          {browserPerm !== 'granted' && browserPerm !== 'unsupported' && (
+          {browserPerm !== 'unsupported' && (browserPerm !== 'granted' || !pushSubscribed) && (
             <button
               type="button"
-              onClick={async () => setBrowserPerm(await requestNotificationPermission())}
+              onClick={async () => {
+                const next = await requestNotificationPermission();
+                setBrowserPerm(next);
+                if (next === 'granted') await onEnablePush();
+              }}
               className="btn-primary min-h-[38px] px-3.5 text-[13px]"
             >
-              Enable
+              {browserPerm === 'granted' ? 'Sync Push' : 'Enable'}
             </button>
           )}
         </div>

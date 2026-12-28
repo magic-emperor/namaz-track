@@ -282,22 +282,36 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   }
 }
 
-export function sendBrowserNotification(title: string, body: string, tag?: string): void {
+export function sendBrowserNotification(
+  title: string,
+  body: string,
+  tag?: string,
+  iconUrl?: string
+): void {
   if (!canUseBrowserNotifications() || Notification.permission !== 'granted') return;
   const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
     body,
-    icon: '/pwa-192x192.png',
+    icon: iconUrl || '/pwa-192x192.png',
     badge: '/notif-badge.png',
     tag: tag || 'journey-alert',
     renotify: true,
     vibrate: [160, 80, 160],
   };
   try {
-    new Notification(title, options);
+    if (navigator.serviceWorker?.ready) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.showNotification(title, options))
+        .catch(() => {
+          try {
+            new Notification(title, options);
+          } catch {
+            // Ignore
+          }
+        });
+    } else {
+      new Notification(title, options);
+    }
   } catch {
-    // Some mobile browsers require ServiceWorkerRegistration.showNotification
-    navigator.serviceWorker?.ready
-      .then((reg) => reg.showNotification(title, options))
-      .catch(() => {});
+    // Ignore
   }
 }

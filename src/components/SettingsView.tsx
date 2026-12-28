@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Lock, Pencil, UserPlus } from 'lucide-react';
+import { ArrowLeft, Camera, Lock, Pencil, Trash2, UserPlus } from 'lucide-react';
 import type { ThemePreference, UserSettings } from '../types';
 import type { SavedAccount } from '../lib/profiles';
 import { DatePickerField } from './DatePickerField';
@@ -9,6 +9,10 @@ interface SettingsViewProps {
   today: string;
   userEmail?: string;
   displayName?: string | null;
+  myAvatarUrl?: string | null;
+  uploadingAvatar?: boolean;
+  onUploadAvatar: (file: File) => Promise<string | null>;
+  onRemoveAvatar: () => Promise<void>;
   partnerName?: string | null;
   nameLocked: boolean;
   savedAccounts: SavedAccount[];
@@ -31,6 +35,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   today,
   userEmail,
   displayName,
+  myAvatarUrl,
+  uploadingAvatar = false,
+  onUploadAvatar,
+  onRemoveAvatar,
   partnerName,
   nameLocked,
   savedAccounts,
@@ -230,6 +238,62 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Data & Account */}
       <section className="card p-4 space-y-3">
         <h2 className="font-display text-[20px] text-[var(--text)]">Data &amp; account</h2>
+
+        {/* WhatsApp-style Display Picture (DP) visible live to both users */}
+        <div className="flex items-center gap-3.5 rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3.5">
+          <label className="relative flex h-16 w-16 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-[var(--gold)] bg-[var(--surface)]">
+            {myAvatarUrl ? (
+              <img
+                src={myAvatarUrl}
+                alt={displayName || 'Your DP'}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="font-display text-[22px] text-[var(--accent)]">
+                {(displayName || 'M')[0].toUpperCase()}
+              </span>
+            )}
+            <span className="absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] shadow">
+              <Camera className="h-3.5 w-3.5" />
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                const err = await onUploadAvatar(f);
+                showSaved(err || 'Profile photo updated');
+              }}
+            />
+          </label>
+          <div className="min-w-0 flex-1">
+            <div className="text-[14px] font-semibold text-[var(--text)]">
+              Profile photo (DP)
+            </div>
+            <div className="text-[11.5px] text-[var(--text-muted)]">
+              {uploadingAvatar
+                ? 'Uploading photo…'
+                : 'Visible to both of you in Chat & header — tap to change.'}
+            </div>
+            {myAvatarUrl && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await onRemoveAvatar();
+                  showSaved('Profile photo removed');
+                }}
+                className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-semibold"
+                style={{ color: 'var(--danger)' }}
+              >
+                <Trash2 className="h-3 w-3" />
+                Remove photo
+              </button>
+            )}
+          </div>
+        </div>
 
         {/* Display Name (editable once) */}
         <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2.5">
