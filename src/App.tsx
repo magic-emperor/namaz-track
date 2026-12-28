@@ -34,8 +34,13 @@ import { SiteFooter } from './components/SiteFooter';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('today');
-  const [vvState, setVvState] = useState<{ height: number | null; keyboardOpen: boolean }>({
+  const [vvState, setVvState] = useState<{
+    height: number | null;
+    offsetTop: number;
+    keyboardOpen: boolean;
+  }>({
     height: null,
+    offsetTop: 0,
     keyboardOpen: false,
   });
 
@@ -45,7 +50,7 @@ export const App: React.FC = () => {
     if (!vv) return;
     const onResize = () => {
       const kbOpen = window.innerHeight - vv.height > 130;
-      setVvState({ height: vv.height, keyboardOpen: kbOpen });
+      setVvState({ height: vv.height, offsetTop: vv.offsetTop, keyboardOpen: kbOpen });
     };
     onResize();
     vv.addEventListener('resize', onResize);
@@ -55,6 +60,19 @@ export const App: React.FC = () => {
       vv.removeEventListener('scroll', onResize);
     };
   }, []);
+
+  // Lock outer body scroll completely while inside WhatsApp-style full-screen Chat
+  useEffect(() => {
+    if (activeTab !== 'chat') return;
+    const prevOverflow = document.body.style.overflow;
+    const prevOverscroll = document.body.style.overscrollBehaviorY;
+    document.body.style.overflow = 'hidden';
+    document.body.style.overscrollBehaviorY = 'none';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.overscrollBehaviorY = prevOverscroll;
+    };
+  }, [activeTab]);
 
   const auth = useAuth();
   const metaName =
@@ -317,14 +335,15 @@ export const App: React.FC = () => {
     <div
       className={
         isChatMode
-          ? `fixed inset-x-0 top-0 mx-auto flex max-w-[430px] flex-col overflow-hidden bg-[var(--bg)] ${
-              vvState.keyboardOpen ? 'pb-0' : 'pb-[66px]'
-            }`
+          ? 'fixed inset-x-0 mx-auto flex max-w-[430px] flex-col overflow-hidden bg-[var(--bg)] pb-0'
           : `mx-auto min-h-dvh max-w-[430px] ${showMiniAudio ? 'pb-[142px]' : 'pb-[84px]'}`
       }
       style={
         isChatMode
-          ? { height: vvState.height ? `${Math.round(vvState.height)}px` : '100dvh' }
+          ? {
+              top: `${Math.round(vvState.offsetTop)}px`,
+              height: vvState.height ? `${Math.round(vvState.height)}px` : '100dvh',
+            }
           : undefined
       }
     >
@@ -824,7 +843,7 @@ export const App: React.FC = () => {
         onSelect={navigate}
         unreadChat={chat.unreadChat}
         unreadMore={chat.unreadQuotes + duas.unreadDuas}
-        hidden={isChatMode && vvState.keyboardOpen}
+        hidden={isChatMode}
       />
     </div>
   );
