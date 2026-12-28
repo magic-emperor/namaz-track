@@ -727,9 +727,11 @@ export const App: React.FC = () => {
               today={tracker.today}
               userEmail={auth.user?.email}
               displayName={displayName}
+              myAvatarPath={profiles.myAvatarPath}
               myAvatarUrl={profiles.myAvatarUrl}
               uploadingAvatar={profiles.uploadingAvatar}
               onUploadAvatar={profiles.uploadAvatar}
+              onSelectPresetAvatar={profiles.selectPresetAvatar}
               onRemoveAvatar={profiles.removeAvatar}
               partnerName={partnerNickname}
               nameLocked={nameLocked}
