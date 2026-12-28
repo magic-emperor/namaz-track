@@ -206,7 +206,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
           />
         </div>
         <p className="mt-2 text-[12px] text-[var(--text-muted)]">
-          Limits: Photos 5 MB (auto-compressed) · Videos 15 MB · Voice notes 5 MB.
+          Limits: Photos 5 MB (auto-compressed) · Videos 50 MB · Voice notes 5 MB.
         </p>
       </section>
     </div>

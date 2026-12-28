@@ -12,7 +12,11 @@ import {
 import { playGentleAlarmChime, sendBrowserNotification } from '../lib/times';
 
 const DEMO_CHAT_KEY = 'journey-demo-chat-v1';
+const CHAT_CACHE_KEY = 'journey-chat-cache-v1';
 const TOAST_FADE_MS = 650;
+const PAGE_SIZE = 500;
+const MAX_CACHED_MESSAGES = 300;
+const PARTNER_ALIVE_MS = 45_000;
 
 interface ToastNotice {
   id: string;
@@ -29,23 +33,89 @@ interface UseChatParams {
   notifPrefs: NotificationPrefs;
 }
 
+function readChatCache(): { messages: ChatMessage[]; sharedQuotes: SharedQuote[] } {
+  try {
+    const raw = localStorage.getItem(CHAT_CACHE_KEY);
+    if (!raw) return { messages: [], sharedQuotes: [] };
+    const parsed = JSON.parse(raw) as {
+      messages?: ChatMessage[];
+      sharedQuotes?: SharedQuote[];
+    };
+    return {
+      messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+      sharedQuotes: Array.isArray(parsed.sharedQuotes) ? parsed.sharedQuotes : [],
+    };
+  } catch {
+    return { messages: [], sharedQuotes: [] };
+  }
+}
+
+function writeChatCache(messages: ChatMessage[], sharedQuotes: SharedQuote[]): void {
+  try {
+    const trimmed = messages.slice(-MAX_CACHED_MESSAGES);
+    localStorage.setItem(
+      CHAT_CACHE_KEY,
+      JSON.stringify({ messages: trimmed, sharedQuotes: sharedQuotes.slice(0, 150) })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: UseChatParams) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [sharedQuotes, setSharedQuotes] = useState<SharedQuote[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    demoMode ? [] : readChatCache().messages
+  );
+  const [sharedQuotes, setSharedQuotes] = useState<SharedQuote[]>(() =>
+    demoMode ? [] : readChatCache().sharedQuotes
+  );
+  const [hasMoreOlder, setHasMoreOlder] = useState<boolean>(false);
+  const [loadingOlder, setLoadingOlder] = useState<boolean>(false);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [unreadChat, setUnreadChat] = useState<number>(0);
   const [unreadQuotes, setUnreadQuotes] = useState<number>(0);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [uploading, setUploading] = useState<boolean>(false);
+
   const [partnerStatus, setPartnerStatus] = useState<{
     online: boolean;
     name: string;
     typing: boolean;
     recording: boolean;
   }>({ online: false, name: '', typing: false, recording: false });
+
   const presenceChannelRef = useRef<RealtimeChannel | null>(null);
+  const partnerLastSeenMsRef = useRef<number>(0);
+  const partnerPresenceOnlineRef = useRef<boolean>(false);
+  const activityClearTimerRef = useRef<number | null>(null);
   const toastHideTimerRef = useRef<number | null>(null);
   const toastRemoveTimerRef = useRef<number | null>(null);
+
+  // Keep offline cache fresh whenever messages/quotes change
+  useEffect(() => {
+    if (demoMode || messages.length === 0) return;
+    writeChatCache(messages, sharedQuotes);
+  }, [demoMode, messages, sharedQuotes]);
+
+  const markPartnerAlive = useCallback((name?: string, typing?: boolean, recording?: boolean) => {
+    partnerLastSeenMsRef.current = Date.now();
+    setPartnerStatus((prev) => ({
+      online: true,
+      name: name || prev.name,
+      typing: typing !== undefined ? typing : prev.typing,
+      recording: recording !== undefined ? recording : prev.recording,
+    }));
+
+    if (typing || recording) {
+      if (activityClearTimerRef.current !== null) {
+        window.clearTimeout(activityClearTimerRef.current);
+      }
+      activityClearTimerRef.current = window.setTimeout(() => {
+        setPartnerStatus((prev) => ({ ...prev, typing: false, recording: false }));
+        activityClearTimerRef.current = null;
+      }, 4500);
+    }
+  }, []);
 
   const clearToastTimers = useCallback(() => {
     if (toastHideTimerRef.current !== null) {
@@ -147,20 +217,56 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
 
     if (!user || !supabase) return;
 
+    // Fetch NEWEST messages first (descending) then reverse so NO recent chats are ever cut off!
     const [mRes, qRes] = await Promise.all([
-      supabase.from('chat_messages').select('*').order('created_at', { ascending: true }).limit(250),
+      supabase
+        .from('chat_messages')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .range(0, PAGE_SIZE - 1),
       supabase.from('shared_quotes').select('*').order('created_at', { ascending: false }).limit(150),
     ]);
 
     if (!mRes.error && mRes.data) {
-      const list = mRes.data as ChatMessage[];
-      setMessages(list);
-      void loadSignedUrlsFor(list);
+      const descList = mRes.data as ChatMessage[];
+      setHasMoreOlder(descList.length === PAGE_SIZE);
+      const chronList = [...descList].reverse();
+      setMessages(chronList);
+      void loadSignedUrlsFor(chronList);
     }
     if (!qRes.error && qRes.data) {
       setSharedQuotes(qRes.data as SharedQuote[]);
     }
   }, [demoMode, loadSignedUrlsFor, user]);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (demoMode || !user || !supabase || loadingOlder || messages.length === 0) return;
+    const oldest = messages[0]?.created_at;
+    if (!oldest) return;
+    setLoadingOlder(true);
+    try {
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .select('*')
+        .lt('created_at', oldest)
+        .order('created_at', { ascending: false })
+        .range(0, PAGE_SIZE - 1);
+      if (!error && data) {
+        const descOlder = data as ChatMessage[];
+        setHasMoreOlder(descOlder.length === PAGE_SIZE);
+        if (descOlder.length > 0) {
+          const olderChron = [...descOlder].reverse();
+          setMessages((prev) => {
+            const seenIds = new Set(prev.map((m) => m.id));
+            return [...olderChron.filter((m) => !seenIds.has(m.id)), ...prev];
+          });
+          void loadSignedUrlsFor(olderChron);
+        }
+      }
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [demoMode, loadSignedUrlsFor, loadingOlder, messages, user]);
 
   useEffect(() => {
     void loadAll();
@@ -169,6 +275,19 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
   useEffect(() => {
     if (isChatOpen) setUnreadChat(0);
   }, [isChatOpen]);
+
+  // Periodically check partner heartbeat timeout so offline accurately reflects inactivity
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      const recentlyAlive = Date.now() - partnerLastSeenMsRef.current < PARTNER_ALIVE_MS;
+      if (!partnerPresenceOnlineRef.current && !recentlyAlive) {
+        setPartnerStatus((prev) =>
+          prev.online ? { ...prev, online: false, typing: false, recording: false } : prev
+        );
+      }
+    }, 10_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   // Mark all incoming partner messages as "seen" atomically via Postgres RPC
   const markUnseenAsRead = useCallback(async () => {
@@ -192,7 +311,6 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
 
     const { error } = await client.rpc('mark_all_chat_seen');
     if (error) {
-      // Fallback: mark individually if RPC unavailable
       await Promise.all(
         unseen.map(async (m) => {
           const nextSeen = Array.from(new Set([...(m.seen_by ?? []), user.id]));
@@ -208,22 +326,25 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
 
   useEffect(() => {
     if (!isChatOpen) return;
-    const onFocusOrVis = () => void markUnseenAsRead();
+    const onFocusOrVis = () => {
+      void markUnseenAsRead();
+      void loadAll();
+    };
     window.addEventListener('focus', onFocusOrVis);
     document.addEventListener('visibilitychange', onFocusOrVis);
     return () => {
       window.removeEventListener('focus', onFocusOrVis);
       document.removeEventListener('visibilitychange', onFocusOrVis);
     };
-  }, [isChatOpen, markUnseenAsRead]);
+  }, [isChatOpen, loadAll, markUnseenAsRead]);
 
-  // Live Supabase Realtime Presence ("online" & "typing…") — zero extra tables needed
+  // Combined Realtime Presence + Broadcast (instant typing, recording & heartbeat!)
   useEffect(() => {
     if (demoMode || !user || !supabase) return;
     const client = supabase;
 
     const channel = client.channel('journey-presence', {
-      config: { presence: { key: user.id } },
+      config: { presence: { key: user.id }, broadcast: { self: false } },
     });
     presenceChannelRef.current = channel;
 
@@ -247,18 +368,33 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
         if (latest?.recording) foundRecording = true;
       }
 
-      setPartnerStatus({
-        online: foundOnline,
-        name: foundName,
-        typing: foundTyping,
-        recording: foundRecording,
-      });
+      partnerPresenceOnlineRef.current = foundOnline;
+      if (foundOnline) {
+        markPartnerAlive(foundName, foundTyping, foundRecording);
+      } else if (Date.now() - partnerLastSeenMsRef.current >= PARTNER_ALIVE_MS) {
+        setPartnerStatus((prev) => ({
+          ...prev,
+          online: false,
+          typing: false,
+          recording: false,
+        }));
+      }
     };
 
     channel
       .on('presence', { event: 'sync' }, syncPresence)
       .on('presence', { event: 'join' }, syncPresence)
       .on('presence', { event: 'leave' }, syncPresence)
+      .on('broadcast', { event: 'activity' }, (msg) => {
+        const payload = msg.payload as {
+          userId?: string;
+          name?: string;
+          typing?: boolean;
+          recording?: boolean;
+        };
+        if (!payload || payload.userId === user.id) return;
+        markPartnerAlive(payload.name, Boolean(payload.typing), Boolean(payload.recording));
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           void channel.track({
@@ -267,31 +403,56 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
             recording: false,
             at: Date.now(),
           });
+          void channel.send({
+            type: 'broadcast',
+            event: 'activity',
+            payload: { userId: user.id, name: senderName, typing: false, recording: false },
+          });
         }
       });
 
+    // Heartbeat broadcast every 15s while app is active so presence never falsely shows offline
+    const hb = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void channel.send({
+        type: 'broadcast',
+        event: 'activity',
+        payload: { userId: user.id, name: senderName },
+      });
+    }, 15_000);
+
     return () => {
+      window.clearInterval(hb);
+      if (activityClearTimerRef.current !== null) {
+        window.clearTimeout(activityClearTimerRef.current);
+      }
       presenceChannelRef.current = null;
       void client.removeChannel(channel);
     };
-  }, [demoMode, senderName, user]);
+  }, [demoMode, markPartnerAlive, senderName, user]);
 
-  const setTyping = useCallback(
-    (isTyping: boolean) => {
+  const sendActivitySignal = useCallback(
+    (typing: boolean, recording: boolean) => {
       const ch = presenceChannelRef.current;
       if (!ch || demoMode || !user) return;
-      void ch.track({ name: senderName, typing: isTyping, recording: false, at: Date.now() });
+      void ch.send({
+        type: 'broadcast',
+        event: 'activity',
+        payload: { userId: user.id, name: senderName, typing, recording },
+      });
+      void ch.track({ name: senderName, typing, recording, at: Date.now() });
     },
     [demoMode, senderName, user]
   );
 
+  const setTyping = useCallback(
+    (isTyping: boolean) => sendActivitySignal(isTyping, false),
+    [sendActivitySignal]
+  );
+
   const setRecordingStatus = useCallback(
-    (isRecording: boolean) => {
-      const ch = presenceChannelRef.current;
-      if (!ch || demoMode || !user) return;
-      void ch.track({ name: senderName, typing: false, recording: isRecording, at: Date.now() });
-    },
-    [demoMode, senderName, user]
+    (isRecording: boolean) => sendActivitySignal(false, isRecording),
+    [sendActivitySignal]
   );
 
   // Supabase Realtime subscriptions for live chat & shared quotes
@@ -315,6 +476,8 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
             });
           }
           if (msg.sender_id !== user.id) {
+            // Receiving a live message proves the partner is online right now!
+            markPartnerAlive(msg.sender_name, false, false);
             if (!isChatOpen) setUnreadChat((c) => c + 1);
             const isQ = msg.kind === 'question';
             const shouldNotify = isQ ? notifPrefs.deenQuestions : notifPrefs.chatMessages;
@@ -333,7 +496,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
               const title = isQ ? `New question from ${msg.sender_name}` : `${msg.sender_name}`;
               showToast(title, preview);
               if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
-              sendBrowserNotification(title, preview);
+              sendBrowserNotification(title, preview, `chat-${msg.id}`);
             }
           }
         }
@@ -368,7 +531,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
               const body = notifPrefs.showPreview ? q.text : 'Tap to read';
               showToast(`New quote from ${q.author_name}`, body);
               if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
-              sendBrowserNotification(`New quote from ${q.author_name}`, body);
+              sendBrowserNotification(`New quote from ${q.author_name}`, body, `quote-${q.id}`);
             }
           }
         }
@@ -378,7 +541,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     return () => {
       void client.removeChannel(channel);
     };
-  }, [demoMode, isChatOpen, notifPrefs, showToast, user]);
+  }, [demoMode, isChatOpen, markPartnerAlive, notifPrefs, showToast, user]);
 
   const persistDemo = (nextMsgs: ChatMessage[], nextQuotes: SharedQuote[]) => {
     if (!demoMode) return;
@@ -550,6 +713,36 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     [demoMode, messages, sharedQuotes]
   );
 
+  const toggleReaction = useCallback(
+    async (msg: ChatMessage, emoji: string) => {
+      const actorId = user?.id ?? senderName;
+      const currentMap: Record<string, string[]> = { ...(msg.reactions ?? {}) };
+      const existing = currentMap[emoji] ?? [];
+      const hasReacted = existing.includes(actorId);
+      const nextList = hasReacted ? existing.filter((id) => id !== actorId) : [...existing, actorId];
+      if (nextList.length === 0) {
+        delete currentMap[emoji];
+      } else {
+        currentMap[emoji] = nextList;
+      }
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, reactions: currentMap } : m))
+      );
+
+      if (demoMode) {
+        persistDemo(
+          messages.map((m) => (m.id === msg.id ? { ...m, reactions: currentMap } : m)),
+          sharedQuotes
+        );
+        return;
+      }
+      if (!supabase) return;
+      await supabase.from('chat_messages').update({ reactions: currentMap }).eq('id', msg.id);
+    },
+    [demoMode, messages, senderName, sharedQuotes, user?.id]
+  );
+
   const addSharedQuote = useCallback(
     async (input: {
       text: string;
@@ -591,41 +784,14 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     [demoMode, messages, senderName, sharedQuotes, user]
   );
 
-  const toggleReaction = useCallback(
-    async (msg: ChatMessage, emoji: string) => {
-      const actorId = user?.id ?? senderName;
-      const currentMap: Record<string, string[]> = { ...(msg.reactions ?? {}) };
-      const existing = currentMap[emoji] ?? [];
-      const hasReacted = existing.includes(actorId);
-      const nextList = hasReacted ? existing.filter((id) => id !== actorId) : [...existing, actorId];
-      if (nextList.length === 0) {
-        delete currentMap[emoji];
-      } else {
-        currentMap[emoji] = nextList;
-      }
-
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? { ...m, reactions: currentMap } : m))
-      );
-
-      if (demoMode) {
-        persistDemo(
-          messages.map((m) => (m.id === msg.id ? { ...m, reactions: currentMap } : m)),
-          sharedQuotes
-        );
-        return;
-      }
-      if (!supabase) return;
-      await supabase.from('chat_messages').update({ reactions: currentMap }).eq('id', msg.id);
-    },
-    [demoMode, messages, senderName, sharedQuotes, user?.id]
-  );
-
   const totalStorageBytes = messages.reduce((sum, m) => sum + (m.media_size ?? 0), 0);
 
   return {
     messages,
     sharedQuotes,
+    hasMoreOlder,
+    loadingOlder,
+    loadOlderMessages,
     mediaUrls,
     unreadChat,
     unreadQuotes,

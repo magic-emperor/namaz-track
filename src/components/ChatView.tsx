@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCheck,
+  ChevronLeft,
   Download,
   HelpCircle,
   Image as ImageIcon,
@@ -35,6 +36,10 @@ interface ChatViewProps {
   currentSenderName: string;
   partnerNickname?: string | null;
   messages: ChatMessage[];
+  hasMoreOlder: boolean;
+  loadingOlder: boolean;
+  onLoadOlder: () => void;
+  onGoBack: () => void;
   mediaUrls: Record<string, string>;
   uploading: boolean;
   partnerStatus: { online: boolean; name: string; typing: boolean; recording: boolean };
@@ -80,6 +85,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   currentSenderName,
   partnerNickname,
   messages,
+  hasMoreOlder,
+  loadingOlder,
+  onLoadOlder,
+  onGoBack,
   mediaUrls,
   uploading,
   partnerStatus,
@@ -269,15 +278,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
-  const filterHint =
-    filter === 'questions'
-      ? 'Deen questions between you both. Swipe left or tap reply to answer.'
-      : filter === 'media'
-      ? 'Photos, videos, and voice notes shared between you both.'
-      : 'Swipe left on any message (or tap reply) to answer it directly.';
-
   return (
-    <div className="flex flex-col px-5 pt-2 pb-4 min-h-[calc(100dvh-146px)]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg)]">
       {/* Custom themed Delete Confirmation Popup */}
       <ConfirmModal
         open={Boolean(deleteTarget)}
@@ -333,123 +335,114 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
 
-      {/* Sticky Header with always-visible Online (green dot) / Offline (red dot) / Typing / Recording */}
+      {/* Compact WhatsApp-style Single Sticky Top Bar (zero double scroll, stays above keyboard!) */}
       {(() => {
         const displayPartner = partnerNickname?.trim() || partnerStatus.name || 'Partner';
         return (
-          <div className="mb-2.5 flex items-center justify-between gap-2 rounded-[16px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
-            <div className="min-w-0">
-              <h1 className="font-display text-[22px] leading-tight text-[var(--text)]">Chat</h1>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[12px]">
-                {partnerStatus.online ? (
-                  partnerStatus.recording ? (
-                    <>
-                      <span
-                        className="inline-block h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse"
-                        aria-hidden="true"
-                      />
-                      <span className="font-semibold text-red-500">
-                        {displayPartner} is recording audio…
-                      </span>
-                    </>
-                  ) : partnerStatus.typing ? (
-                    <>
-                      <span
-                        className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse"
-                        aria-hidden="true"
-                      />
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {displayPartner} is typing…
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span
-                        className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]"
-                        aria-hidden="true"
-                      />
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {displayPartner} is online
-                      </span>
-                    </>
-                  )
-                ) : (
-                  <>
-                    <span
-                      className="inline-block h-2.5 w-2.5 rounded-full bg-rose-400/85"
-                      aria-hidden="true"
-                    />
-                    <span className="text-[var(--text-muted)]">
-                      {displayPartner} is offline
-                    </span>
-                  </>
-                )}
+          <div className="shrink-0 border-b border-[var(--border)] bg-[var(--surface)] px-2.5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onGoBack}
+                  aria-label="Back to Today"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--accent-soft)] hover:text-[var(--text)]"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <div className="min-w-0">
+                  <div className="truncate font-display text-[17px] leading-tight text-[var(--text)]">
+                    {displayPartner}
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] leading-tight">
+                    {partnerStatus.online ? (
+                      partnerStatus.recording ? (
+                        <>
+                          <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+                          <span className="font-semibold text-red-500">recording audio…</span>
+                        </>
+                      ) : partnerStatus.typing ? (
+                        <>
+                          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            typing…
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.75)]" />
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            online
+                          </span>
+                        </>
+                      )
+                    ) : (
+                      <>
+                        <span className="h-2 w-2 rounded-full bg-rose-400/90" />
+                        <span className="text-[var(--text-muted)]">offline</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Compact filter chips right in the header */}
+              <div className="flex shrink-0 gap-1">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'questions', label: 'Qs' },
+                    { id: 'media', label: 'Media' },
+                  ] as const
+                ).map((f) => {
+                  const active = filter === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFilter(f.id)}
+                      className="rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition"
+                      style={
+                        active
+                          ? {
+                              backgroundColor: 'var(--accent)',
+                              borderColor: 'var(--accent)',
+                              color: 'var(--accent-contrast)',
+                            }
+                          : {
+                              backgroundColor: 'var(--bg)',
+                              borderColor: 'var(--border)',
+                              color: 'var(--text-muted)',
+                            }
+                      }
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <span
-              className="shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
-              style={
-                partnerStatus.online
-                  ? {
-                      borderColor: 'rgba(16,185,129,0.45)',
-                      backgroundColor: 'rgba(16,185,129,0.12)',
-                      color: '#059669',
-                    }
-                  : {
-                      borderColor: 'var(--border)',
-                      backgroundColor: 'var(--bg)',
-                      color: 'var(--text-muted)',
-                    }
-              }
-            >
-              {partnerStatus.online ? 'Live' : 'Offline'}
-            </span>
           </div>
         );
       })()}
 
-      {/* Filter Pills */}
-      <div className="mb-1.5 flex gap-1.5">
-        {(
-          [
-            { id: 'all', label: 'All' },
-            { id: 'questions', label: 'Questions' },
-            { id: 'media', label: 'Media' },
-          ] as const
-        ).map((f) => {
-          const active = filter === f.id;
-          return (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFilter(f.id)}
-              className="min-h-[36px] rounded-[12px] border px-3.5 text-[13px] font-semibold"
-              style={
-                active
-                  ? {
-                      backgroundColor: 'var(--accent)',
-                      borderColor: 'var(--accent)',
-                      color: 'var(--accent-contrast)',
-                    }
-                  : {
-                      backgroundColor: 'var(--surface)',
-                      borderColor: 'var(--border)',
-                      color: 'var(--text-muted)',
-                    }
-              }
-            >
-              {f.label}
-            </button>
-          );
-        })}
-      </div>
-      <p className="mb-3 text-[12px] text-[var(--text-muted)]">{filterHint}</p>
-
-      {/* Messages List */}
+      {/* Single Inner Scrollable Messages List (ZERO outer scroll!) */}
       <div
         ref={listRef}
-        className="flex-1 space-y-3 overflow-x-hidden overflow-y-auto pb-4 max-h-[calc(100dvh-290px)]"
+        className="flex-1 min-h-0 space-y-2.5 overflow-x-hidden overflow-y-auto px-3.5 py-2.5"
       >
+        {hasMoreOlder && filter === 'all' && (
+          <div className="flex justify-center pb-1">
+            <button
+              type="button"
+              disabled={loadingOlder}
+              onClick={onLoadOlder}
+              className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1 text-[11.5px] font-semibold text-[var(--accent)]"
+            >
+              {loadingOlder ? 'Loading older…' : 'Load older messages'}
+            </button>
+          </div>
+        )}
         {visibleMessages.length === 0 ? (
           <div className="card p-6 text-center text-[14px] text-[var(--text-muted)]">
             {filter === 'questions'
@@ -801,7 +794,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {error && (
         <div
           role="alert"
-          className="mb-2 flex items-center justify-between rounded-[12px] px-3 py-2 text-[12px]"
+          className="mx-2.5 mb-1.5 flex shrink-0 items-center justify-between rounded-[12px] px-3 py-2 text-[12px]"
           style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
         >
           <span>{error}</span>
@@ -812,14 +805,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {uploading && (
-        <div className="mb-2 flex items-center gap-2 rounded-[12px] bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent)]">
+        <div className="mx-2.5 mb-1.5 flex shrink-0 items-center gap-2 rounded-[12px] bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent)]">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Uploading securely…
         </div>
       )}
 
-      {/* Composer */}
-      <div className="sticky bottom-[68px] rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-3">
+      {/* Pinned Compact Composer (sits directly above keyboard/nav — zero double scroll!) */}
+      <div className="shrink-0 border-t border-[var(--border)] bg-[var(--surface)] px-2.5 pt-2 pb-2.5">
         {recording ? (
           <div className="flex items-center justify-between gap-2 py-1">
             <button
@@ -899,7 +892,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   type="button"
                   onClick={() => videoInputRef.current?.click()}
                   disabled={uploading}
-                  title="Send video (max 15 MB)"
+                  title="Send video (max 50 MB on free tier)"
                   aria-label="Send video"
                   className="flex h-9 w-9 items-center justify-center rounded-[12px] border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                 >
@@ -1207,6 +1200,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   const val = e.target.value;
                   setText(val);
                   onTypingChange(val.trim().length > 0);
+                }}
+                onFocus={() => {
+                  window.setTimeout(() => {
+                    const el = listRef.current;
+                    if (el) el.scrollTop = el.scrollHeight;
+                  }, 180);
                 }}
                 onBlur={() => onTypingChange(false)}
                 placeholder={
