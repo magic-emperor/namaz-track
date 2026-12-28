@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Lock, Pencil, UserPlus } from 'lucide-react';
+import { ArrowLeft, Camera, Check, Lock, Pencil, Sparkles, Trash2, UserPlus } from 'lucide-react';
 import type { ThemePreference, UserSettings } from '../types';
 import type { SavedAccount } from '../lib/profiles';
+import { getPresetAvatarDataUri, getPresetAvatarId, PRESET_AVATARS } from '../lib/avatars';
 import { DatePickerField } from './DatePickerField';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -9,6 +10,12 @@ interface SettingsViewProps {
   today: string;
   userEmail?: string;
   displayName?: string | null;
+  myAvatarPath?: string | null;
+  myAvatarUrl?: string | null;
+  uploadingAvatar?: boolean;
+  onUploadAvatar: (file: File) => Promise<string | null>;
+  onSelectPresetAvatar: (presetId: string) => Promise<string | null>;
+  onRemoveAvatar: () => Promise<void>;
   partnerName?: string | null;
   nameLocked: boolean;
   savedAccounts: SavedAccount[];
@@ -31,6 +38,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   today,
   userEmail,
   displayName,
+  myAvatarPath,
+  myAvatarUrl,
+  uploadingAvatar = false,
+  onUploadAvatar,
+  onSelectPresetAvatar,
+  onRemoveAvatar,
   partnerName,
   nameLocked,
   savedAccounts,
@@ -62,6 +75,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [savingName, setSavingName] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const activePresetId = getPresetAvatarId(myAvatarPath);
 
   const handleSaveName = async () => {
     setNameError(null);
@@ -230,6 +245,159 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Data & Account */}
       <section className="card p-4 space-y-3">
         <h2 className="font-display text-[20px] text-[var(--text)]">Data &amp; account</h2>
+
+        {/* WhatsApp-style Display Picture (DP) OR Selectable Preset Avatar visible live to both users */}
+        <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-3">
+          <div className="flex items-center gap-3.5">
+            <label className="relative flex h-16 w-16 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-[var(--gold)] bg-[var(--surface)]">
+              {myAvatarUrl ? (
+                <img
+                  src={myAvatarUrl}
+                  alt={displayName || 'Your DP'}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span className="font-display text-[22px] text-[var(--accent)]">
+                  {(displayName || 'M')[0].toUpperCase()}
+                </span>
+              )}
+              <span className="absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] shadow">
+                <Camera className="h-3.5 w-3.5" />
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  const err = await onUploadAvatar(f);
+                  showSaved(err || 'Profile photo updated');
+                }}
+              />
+            </label>
+            <div className="min-w-0 flex-1">
+              <div className="text-[14px] font-semibold text-[var(--text)]">
+                Profile photo (DP) &amp; avatar
+              </div>
+              <div className="text-[11.5px] text-[var(--text-muted)]">
+                {uploadingAvatar
+                  ? 'Saving…'
+                  : 'Upload your photo or pick an avatar — visible live in Chat & header.'}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--text)] transition hover:border-[var(--accent)]">
+                  <Camera className="h-3 w-3 text-[var(--accent)]" />
+                  Upload photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      const err = await onUploadAvatar(f);
+                      showSaved(err || 'Profile photo updated');
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setAvatarPickerOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition"
+                  style={
+                    avatarPickerOpen
+                      ? {
+                          backgroundColor: 'var(--accent)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent-contrast)',
+                        }
+                      : {
+                          backgroundColor: 'var(--surface)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--text)',
+                        }
+                  }
+                >
+                  <Sparkles className="h-3 w-3" />
+                  {avatarPickerOpen ? 'Hide avatars' : 'Choose avatar'}
+                </button>
+                {myAvatarUrl && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onRemoveAvatar();
+                      showSaved('Profile picture removed');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11.5px] font-semibold transition hover:bg-[var(--danger-soft)]"
+                    style={{ color: 'var(--danger)' }}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {avatarPickerOpen && (
+            <div className="border-t border-[var(--border)] pt-3">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Pick an avatar
+              </div>
+              <div className="grid grid-cols-4 gap-2.5">
+                {PRESET_AVATARS.map((av) => {
+                  const selected = activePresetId === av.id;
+                  const uri = getPresetAvatarDataUri(av.id);
+                  return (
+                    <button
+                      key={av.id}
+                      type="button"
+                      disabled={uploadingAvatar}
+                      onClick={async () => {
+                        const err = await onSelectPresetAvatar(av.id);
+                        showSaved(err || `Avatar set to ${av.label}`);
+                      }}
+                      className="group flex flex-col items-center gap-1 rounded-[12px] p-1.5 transition hover:bg-[var(--accent-soft)]/50"
+                      aria-label={`Select ${av.label} avatar`}
+                      aria-pressed={selected}
+                    >
+                      <span
+                        className="relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-2 transition-transform group-hover:scale-105"
+                        style={{
+                          borderColor: selected ? 'var(--gold)' : 'var(--border)',
+                        }}
+                      >
+                        {uri && (
+                          <img
+                            src={uri}
+                            alt={av.label}
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                        {selected && (
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--gold)] text-[#0F1612]">
+                              <Check className="h-3 w-3 stroke-[3]" />
+                            </span>
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className="text-[10.5px] font-semibold leading-tight"
+                        style={{ color: selected ? 'var(--gold)' : 'var(--text-muted)' }}
+                      >
+                        {av.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Display Name (editable once) */}
         <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2.5">

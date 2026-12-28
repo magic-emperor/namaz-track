@@ -35,6 +35,7 @@ interface ChatViewProps {
   currentUserId?: string;
   currentSenderName: string;
   partnerNickname?: string | null;
+  partnerAvatarUrl?: string | null;
   messages: ChatMessage[];
   hasMoreOlder: boolean;
   loadingOlder: boolean;
@@ -84,6 +85,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   currentUserId,
   currentSenderName,
   partnerNickname,
+  partnerAvatarUrl,
   messages,
   hasMoreOlder,
   loadingOlder,
@@ -350,37 +352,52 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
+                {/* WhatsApp-style Partner DP with overlapping live status dot */}
+                <button
+                  type="button"
+                  onClick={() => partnerAvatarUrl && setLightboxUrl(partnerAvatarUrl)}
+                  aria-label={`${displayPartner} profile photo`}
+                  className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--accent-soft)] text-[14px] font-semibold text-[var(--accent)]"
+                >
+                  {partnerAvatarUrl ? (
+                    <img
+                      src={partnerAvatarUrl}
+                      alt={displayPartner}
+                      className="h-full w-full rounded-full object-cover"
+                    />
+                  ) : (
+                    <span>{displayPartner[0]?.toUpperCase() || 'P'}</span>
+                  )}
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--surface)] ${
+                      partnerStatus.online
+                        ? partnerStatus.recording
+                          ? 'bg-red-500 animate-pulse'
+                          : 'bg-emerald-500'
+                        : 'bg-rose-400'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
                 <div className="min-w-0">
-                  <div className="truncate font-display text-[17px] leading-tight text-[var(--text)]">
+                  <div className="truncate font-display text-[16.5px] leading-tight text-[var(--text)]">
                     {displayPartner}
                   </div>
-                  <div className="flex items-center gap-1 text-[11px] leading-tight">
+                  <div className="text-[11px] leading-tight">
                     {partnerStatus.online ? (
                       partnerStatus.recording ? (
-                        <>
-                          <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
-                          <span className="font-semibold text-red-500">recording audio…</span>
-                        </>
+                        <span className="font-semibold text-red-500">recording audio…</span>
                       ) : partnerStatus.typing ? (
-                        <>
-                          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            typing…
-                          </span>
-                        </>
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          typing…
+                        </span>
                       ) : (
-                        <>
-                          <span className="h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.75)]" />
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            online
-                          </span>
-                        </>
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          online
+                        </span>
                       )
                     ) : (
-                      <>
-                        <span className="h-2 w-2 rounded-full bg-rose-400/90" />
-                        <span className="text-[var(--text-muted)]">offline</span>
-                      </>
+                      <span className="text-[var(--text-muted)]">offline</span>
                     )}
                   </div>
                 </div>
