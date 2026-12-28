@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, Loader2, Pause, Play, SkipForward, X } from 'lucide-react';
 import { PRAYERS, type ChatMessage, type DailyPlan, type DayEntry, type PlanCategory, type PrayerSchedule, type TabId } from './types';
 import { useAuth } from './hooks/useAuth';
@@ -32,6 +32,28 @@ import { SiteFooter } from './components/SiteFooter';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('today');
+  const [vvState, setVvState] = useState<{ height: number | null; keyboardOpen: boolean }>({
+    height: null,
+    keyboardOpen: false,
+  });
+
+  // Track mobile keyboard via VisualViewport so Chat hugs cleanly above the keyboard like WhatsApp
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onResize = () => {
+      const kbOpen = window.innerHeight - vv.height > 130;
+      setVvState({ height: vv.height, keyboardOpen: kbOpen });
+    };
+    onResize();
+    vv.addEventListener('resize', onResize);
+    vv.addEventListener('scroll', onResize);
+    return () => {
+      vv.removeEventListener('resize', onResize);
+      vv.removeEventListener('scroll', onResize);
+    };
+  }, []);
+
   const auth = useAuth();
   const metaName =
     typeof auth.user?.user_metadata?.display_name === 'string'
@@ -288,9 +310,23 @@ export const App: React.FC = () => {
       : 'All alerts paused';
 
   const showMiniAudio = quranAudio.hasStarted && activeTab !== 'quran';
+  const isChatMode = activeTab === 'chat';
 
   return (
-    <div className={`mx-auto min-h-dvh max-w-[430px] ${showMiniAudio ? 'pb-[142px]' : 'pb-[84px]'}`}>
+    <div
+      className={
+        isChatMode
+          ? `fixed inset-x-0 top-0 mx-auto flex max-w-[430px] flex-col overflow-hidden bg-[var(--bg)] ${
+              vvState.keyboardOpen ? 'pb-0' : 'pb-[66px]'
+            }`
+          : `mx-auto min-h-dvh max-w-[430px] ${showMiniAudio ? 'pb-[142px]' : 'pb-[84px]'}`
+      }
+      style={
+        isChatMode
+          ? { height: vvState.height ? `${Math.round(vvState.height)}px` : '100dvh' }
+          : undefined
+      }
+    >
       {/* Live Alarm Popup */}
       {planner.activeAlarm && (
         <div
@@ -452,31 +488,33 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      <Header
-        syncState={tracker.syncState}
-        pendingCount={tracker.pendingCount}
-        demoMode={auth.demoMode}
-        currentEmail={auth.user?.email}
-        displayName={displayName}
-        nameLocked={nameLocked}
-        savedAccounts={auth.savedAccounts}
-        isDark={theme.isDark}
-        isHome={activeTab === 'today'}
-        isSettingsOpen={activeTab === 'settings'}
-        onGoHome={() => navigate('today')}
-        onToggleTheme={handleToggleTheme}
-        onOpenSettings={() => navigate(activeTab === 'settings' ? 'today' : 'settings')}
-        onGoToAddAccount={() => {
-          navigate('settings');
-          window.setTimeout(() => {
-            document
-              .getElementById('settings-switch-account')
-              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }, 120);
-        }}
-        onSwitchAccount={auth.switchToSavedAccount}
-        onRetrySync={() => void tracker.flushPending()}
-      />
+      {!isChatMode && (
+        <Header
+          syncState={tracker.syncState}
+          pendingCount={tracker.pendingCount}
+          demoMode={auth.demoMode}
+          currentEmail={auth.user?.email}
+          displayName={displayName}
+          nameLocked={nameLocked}
+          savedAccounts={auth.savedAccounts}
+          isDark={theme.isDark}
+          isHome={activeTab === 'today'}
+          isSettingsOpen={activeTab === 'settings'}
+          onGoHome={() => navigate('today')}
+          onToggleTheme={handleToggleTheme}
+          onOpenSettings={() => navigate(activeTab === 'settings' ? 'today' : 'settings')}
+          onGoToAddAccount={() => {
+            navigate('settings');
+            window.setTimeout(() => {
+              document
+                .getElementById('settings-switch-account')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 120);
+          }}
+          onSwitchAccount={auth.switchToSavedAccount}
+          onRetrySync={() => void tracker.flushPending()}
+        />
+      )}
 
       {tracker.loading ? (
         <div className="flex flex-col items-center justify-center py-20 text-[var(--text-muted)]">
@@ -484,7 +522,7 @@ export const App: React.FC = () => {
           <p className="text-[14px]">Loading your journey…</p>
         </div>
       ) : (
-        <main>
+        <main className={isChatMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}>
           {activeTab === 'today' && (
             <TodayView
               today={tracker.today}
@@ -543,6 +581,10 @@ export const App: React.FC = () => {
               currentSenderName={senderName}
               partnerNickname={partnerNickname}
               messages={chat.messages}
+              hasMoreOlder={chat.hasMoreOlder}
+              loadingOlder={chat.loadingOlder}
+              onLoadOlder={() => void chat.loadOlderMessages()}
+              onGoBack={() => navigate('today')}
               mediaUrls={chat.mediaUrls}
               uploading={chat.uploading}
               partnerStatus={chat.partnerStatus}
@@ -739,6 +781,7 @@ export const App: React.FC = () => {
         onSelect={navigate}
         unreadChat={chat.unreadChat}
         unreadMore={chat.unreadQuotes + duas.unreadDuas}
+        hidden={isChatMode && vvState.keyboardOpen}
       />
     </div>
   );

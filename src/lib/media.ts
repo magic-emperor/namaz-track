@@ -58,7 +58,7 @@ export function validateMediaFile(file: File | Blob, kind: 'photo' | 'video' | '
     return `Photo is too large (${formatBytes(file.size)}). Max is 5 MB.`;
   }
   if (kind === 'video' && file.size > MEDIA_LIMITS.videoBytes) {
-    return `Video is too large (${formatBytes(file.size)}). Max is 15 MB to stay on Supabase free tier.`;
+    return `Video is too large (${formatBytes(file.size)}). Max on free tier is 50 MB — for 4K/90 MB+ clips, share a Google Drive/Photos link.`;
   }
   if (kind === 'voice' && file.size > MEDIA_LIMITS.voiceBytes) {
     return `Voice note is too large (${formatBytes(file.size)}). Max is 5 MB.`;

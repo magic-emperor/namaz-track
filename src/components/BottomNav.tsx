@@ -6,6 +6,7 @@ interface BottomNavProps {
   onSelect: (tab: TabId) => void;
   unreadChat: number;
   unreadMore: number;
+  hidden?: boolean;
 }
 
 const ITEMS: Array<{ id: 'today' | 'progress' | 'quran' | 'chat' | 'more'; label: string }> = [
@@ -22,6 +23,7 @@ function isMoreSection(tab: TabId): boolean {
     tab === 'reflect' ||
     tab === 'sadqah' ||
     tab === 'quotes' ||
+    tab === 'duas' ||
     tab === 'tasbih' ||
     tab === 'notifications' ||
     tab === 'settings'
@@ -33,7 +35,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   onSelect,
   unreadChat,
   unreadMore,
-}) => (
+  hidden = false,
+}) => {
+  if (hidden) return null;
+  return (
   <nav
     aria-label="Main navigation"
     className="fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] safe-pb"
@@ -71,3 +76,4 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     </div>
   </nav>
 );
+};

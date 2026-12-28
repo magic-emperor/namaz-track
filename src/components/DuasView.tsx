@@ -496,7 +496,7 @@ export const DuasView: React.FC<DuasViewProps> = ({
                     ? `${selectedFiles.length} ${selectedFiles.length === 1 ? 'file' : 'files'} selected`
                     : composeKind === 'photo'
                     ? 'Tap to pick photo(s) (max 5 MB each)'
-                    : 'Tap to pick a video (max 15 MB)'}
+                    : 'Tap to pick a video (max 50 MB)'}
                 </span>
                 <span className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                   {composeKind === 'photo'

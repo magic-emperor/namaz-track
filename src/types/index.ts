@@ -223,7 +223,7 @@ export interface ChatMessage {
 
 export const MEDIA_LIMITS = {
   photoBytes: 5 * 1024 * 1024, // 5 MB (auto-compressed client-side to ~400 KB)
-  videoBytes: 15 * 1024 * 1024, // 15 MB (Supabase free tier safe)
+  videoBytes: 50 * 1024 * 1024, // 50 MB (maximum allowed on Supabase Free Tier)
   voiceBytes: 5 * 1024 * 1024, // 5 MB (~8-10 min compressed audio)
 } as const;
 
