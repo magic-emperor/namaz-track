@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Loader2, Pause, Play, SkipForward, X } from 'lucide-react';
 import { PRAYERS, type ChatMessage, type DailyPlan, type DayEntry, type PlanCategory, type PrayerSchedule, type TabId } from './types';
 import { useAuth } from './hooks/useAuth';
@@ -32,8 +32,49 @@ import { NotificationSettingsView } from './components/NotificationSettingsView'
 import { SettingsView } from './components/SettingsView';
 import { SiteFooter } from './components/SiteFooter';
 
+const VALID_TABS = new Set<TabId>([
+  'today',
+  'progress',
+  'quran',
+  'chat',
+  'more',
+  'reflect',
+  'sadqah',
+  'quotes',
+  'duas',
+  'tasbih',
+  'notifications',
+  'settings',
+]);
+
+const MORE_SUB_TABS = new Set<TabId>([
+  'reflect',
+  'sadqah',
+  'quotes',
+  'duas',
+  'tasbih',
+  'notifications',
+  'settings',
+]);
+
+function readInitialTabFromUrl(): TabId {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('tab') as TabId | null;
+    if (raw && VALID_TABS.has(raw)) return raw;
+  } catch {
+    // Ignore
+  }
+  return 'today';
+}
+
+function buildTabUrl(tab: TabId): string {
+  const path = window.location.pathname || '/';
+  return tab === 'today' ? path : `${path}?tab=${tab}`;
+}
+
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<TabId>('today');
+  const [activeTab, setActiveTab] = useState<TabId>(readInitialTabFromUrl);
+  const historyDepthRef = useRef<number>(0);
   const [vvState, setVvState] = useState<{
     height: number | null;
     offsetTop: number;
@@ -155,11 +196,106 @@ export const App: React.FC = () => {
     }
   };
 
-  const navigate = (tab: TabId) => {
-    if (tab === 'quotes') chat.clearUnreadQuotes();
-    setActiveTab(tab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const navigate = useCallback(
+    (tab: TabId) => {
+      if (tab === 'quotes') chat.clearUnreadQuotes();
+      if (tab === activeTab) return;
+
+      const wasTop = !MORE_SUB_TABS.has(activeTab);
+      const nextIsSub = MORE_SUB_TABS.has(tab);
+
+      try {
+        if (tab === 'today') {
+          if (historyDepthRef.current > 0) {
+            const stepsBack = historyDepthRef.current;
+            historyDepthRef.current = 0;
+            setActiveTab('today');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            window.history.go(-stepsBack);
+            return;
+          }
+          window.history.replaceState({ tab: 'today', depth: 0 }, '', buildTabUrl('today'));
+          historyDepthRef.current = 0;
+        } else if (nextIsSub) {
+          if (MORE_SUB_TABS.has(activeTab)) {
+            window.history.replaceState(
+              { tab, depth: historyDepthRef.current },
+              '',
+              buildTabUrl(tab)
+            );
+          } else {
+            const nextDepth = historyDepthRef.current + 1;
+            window.history.pushState({ tab, depth: nextDepth }, '', buildTabUrl(tab));
+            historyDepthRef.current = nextDepth;
+          }
+        } else if (activeTab === 'today') {
+          window.history.pushState({ tab, depth: 1 }, '', buildTabUrl(tab));
+          historyDepthRef.current = 1;
+        } else if (wasTop) {
+          window.history.replaceState({ tab, depth: 1 }, '', buildTabUrl(tab));
+          historyDepthRef.current = 1;
+        } else {
+          window.history.pushState({ tab, depth: 1 }, '', buildTabUrl(tab));
+          historyDepthRef.current = 1;
+        }
+      } catch {
+        // Ignore history restrictions in sandboxed iframes
+      }
+
+      setActiveTab(tab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeTab, chat]
+  );
+
+  const goBackOrFallback = useCallback(
+    (fallback: TabId) => {
+      if (historyDepthRef.current > 0) {
+        try {
+          window.history.back();
+          return;
+        } catch {
+          // Fallback below
+        }
+      }
+      navigate(fallback);
+    },
+    [navigate]
+  );
+
+  // Sync initial history entry (including push deep-links like /?tab=chat) & Android Back button
+  useEffect(() => {
+    const initialTab = readInitialTabFromUrl();
+    try {
+      if (initialTab !== 'today') {
+        window.history.replaceState({ tab: 'today', depth: 0 }, '', buildTabUrl('today'));
+        const nextDepth = MORE_SUB_TABS.has(initialTab) ? 2 : 1;
+        if (MORE_SUB_TABS.has(initialTab)) {
+          window.history.pushState({ tab: 'more', depth: 1 }, '', buildTabUrl('more'));
+        }
+        window.history.pushState({ tab: initialTab, depth: nextDepth }, '', buildTabUrl(initialTab));
+        historyDepthRef.current = nextDepth;
+      } else {
+        window.history.replaceState({ tab: 'today', depth: 0 }, '', buildTabUrl('today'));
+        historyDepthRef.current = 0;
+      }
+    } catch {
+      // Ignore
+    }
+
+    const onPopState = (event: PopStateEvent) => {
+      const state = event.state as { tab?: TabId; depth?: number } | null;
+      const targetTab =
+        state?.tab && VALID_TABS.has(state.tab) ? state.tab : readInitialTabFromUrl();
+      historyDepthRef.current =
+        typeof state?.depth === 'number' ? Math.max(0, state.depth) : targetTab === 'today' ? 0 : 1;
+      setActiveTab(targetTab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const handleSaveBookmark = async (item: {
     ref_key?: string;
@@ -523,7 +659,9 @@ export const App: React.FC = () => {
           isSettingsOpen={activeTab === 'settings'}
           onGoHome={() => navigate('today')}
           onToggleTheme={handleToggleTheme}
-          onOpenSettings={() => navigate(activeTab === 'settings' ? 'today' : 'settings')}
+          onOpenSettings={() =>
+            activeTab === 'settings' ? goBackOrFallback('more') : navigate('settings')
+          }
           onGoToAddAccount={() => {
             navigate('settings');
             window.setTimeout(() => {
@@ -606,7 +744,7 @@ export const App: React.FC = () => {
               hasMoreOlder={chat.hasMoreOlder}
               loadingOlder={chat.loadingOlder}
               onLoadOlder={() => void chat.loadOlderMessages()}
-              onGoBack={() => navigate('today')}
+              onGoBack={() => goBackOrFallback('today')}
               mediaUrls={chat.mediaUrls}
               uploading={chat.uploading}
               uploadProgress={chat.uploadProgress}
@@ -676,7 +814,7 @@ export const App: React.FC = () => {
               entries={tracker.entries}
               syncState={tracker.syncState}
               demoMode={auth.demoMode}
-              onBack={() => navigate('more')}
+              onBack={() => goBackOrFallback('more')}
               onSelectDay={tracker.goToDay}
               onUpdateEntry={tracker.updateDayEntry}
             />
@@ -692,7 +830,7 @@ export const App: React.FC = () => {
               payments={tracker.payments}
               settings={tracker.settings}
               themePreference={theme.preference}
-              onBack={() => navigate('more')}
+              onBack={() => goBackOrFallback('more')}
               onChangeTheme={theme.setPreference}
               onUpdateSettings={tracker.updateSettings}
               onAddPayment={tracker.addPayment}
@@ -708,7 +846,7 @@ export const App: React.FC = () => {
               today={tracker.today}
               savedQuotes={deen.savedQuotes}
               sharedQuotes={chat.sharedQuotes}
-              onBack={() => navigate('more')}
+              onBack={() => goBackOrFallback('more')}
               onToggleSaveItem={handleSaveBookmark}
               onDeleteSavedQuote={deen.deleteSavedQuote}
               onAddSharedQuote={chat.addSharedQuote}
@@ -722,7 +860,7 @@ export const App: React.FC = () => {
               duas={duas.duas}
               mediaUrls={duas.mediaUrls}
               uploading={duas.uploading}
-              onBack={() => navigate('more')}
+              onBack={() => goBackOrFallback('more')}
               onAddTextDua={duas.addTextDua}
               onAddMediaDuas={duas.addMediaDuas}
               onTogglePin={duas.togglePin}
@@ -731,7 +869,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'tasbih' && <TasbihView onBack={() => navigate('more')} />}
+          {activeTab === 'tasbih' && <TasbihView onBack={() => goBackOrFallback('more')} />}
 
           {activeTab === 'notifications' && (
             <NotificationSettingsView
@@ -739,7 +877,7 @@ export const App: React.FC = () => {
               pushSubscribed={push.pushSubscribed}
               onEnablePush={push.subscribeDevice}
               onUpdate={notif.updatePrefs}
-              onBack={() => navigate('more')}
+              onBack={() => goBackOrFallback('more')}
             />
           )}
 
@@ -760,7 +898,7 @@ export const App: React.FC = () => {
               demoMode={auth.demoMode}
               settings={tracker.settings}
               themePreference={theme.preference}
-              onBack={() => navigate('more')}
+              onBack={() => goBackOrFallback('more')}
               onChangeTheme={theme.setPreference}
               onUpdateDisplayName={auth.updateDisplayName}
               onUpdatePartnerName={async (nextName) => {
