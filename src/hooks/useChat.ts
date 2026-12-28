@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel, User } from '@supabase/supabase-js';
-import type { ChatKind, ChatMessage, NotificationPrefs, SharedQuote } from '../types';
+import { MEDIA_LIMITS, type ChatKind, type ChatMessage, type NotificationPrefs, type SharedQuote } from '../types';
 import { supabase } from '../lib/supabase';
 import {
   compressImage,
   deleteChatMedia,
+  formatBytes,
   getSignedMediaUrl,
   uploadChatMedia,
   validateMediaFile,
 } from '../lib/media';
+import {
+  isSafeRelayChunkPath,
+  purgeSafeVideoRelayChunks,
+  uploadVideoRelay,
+} from '../lib/videoRelay';
+import { saveVideoToVault } from '../lib/videoVault';
 import { playGentleAlarmChime, sendBrowserNotification } from '../lib/times';
 
 const DEMO_CHAT_KEY = 'journey-demo-chat-v1';
@@ -76,6 +83,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
   const [unreadQuotes, setUnreadQuotes] = useState<number>(0);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [uploading, setUploading] = useState<boolean>(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   const [partnerStatus, setPartnerStatus] = useState<{
     online: boolean;
@@ -163,15 +171,18 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
   useEffect(() => () => clearToastTimers(), [clearToastTimers]);
 
   const loadSignedUrlsFor = useCallback(async (items: ChatMessage[]) => {
-    const missing = items.filter((m) => m.media_path);
-    if (missing.length === 0) return;
+    const paths = new Set<string>();
+    for (const m of items) {
+      if (m.media_path && !isSafeRelayChunkPath(m.media_path)) paths.add(m.media_path);
+      if (m.video_relay?.thumbPath) paths.add(m.video_relay.thumbPath);
+    }
+    if (paths.size === 0) return;
 
     const updates: Record<string, string> = {};
     await Promise.all(
-      missing.map(async (m) => {
-        if (!m.media_path) return;
-        const url = await getSignedMediaUrl(m.media_path);
-        if (url) updates[m.media_path] = url;
+      Array.from(paths).map(async (p) => {
+        const url = await getSignedMediaUrl(p);
+        if (url) updates[p] = url;
       })
     );
 
@@ -607,8 +618,16 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
       caption = '',
       durationSec?: number
     ): Promise<string | null> => {
-      const sizeErr = validateMediaFile(rawFile, kind);
-      if (sizeErr) return sizeErr;
+      // Video uses temporary chunked relay (up to 250 MB, auto-deleted ONLY after download).
+      // Photos & voice notes stay strictly unchanged and permanent in Supabase Storage!
+      if (kind === 'video') {
+        if (rawFile.size > MEDIA_LIMITS.relayVideoBytes) {
+          return `Video is too large (${formatBytes(rawFile.size)}). Max relay size is 250 MB.`;
+        }
+      } else {
+        const sizeErr = validateMediaFile(rawFile, kind);
+        if (sizeErr) return sizeErr;
+      }
 
       if (demoMode) {
         const objectUrl = URL.createObjectURL(rawFile);
@@ -633,13 +652,57 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
 
       if (!supabase || !user) return 'Not signed in.';
       setUploading(true);
+      setUploadProgress(kind === 'video' ? 0 : null);
       try {
+        // Video-only chunked temporary relay path
+        if (kind === 'video') {
+          const uploaded = await uploadVideoRelay(user.id, rawFile, (pct) => {
+            setUploadProgress(pct);
+          });
+          if (uploaded.error || !uploaded.relay) {
+            return uploaded.error ?? 'Could not upload video.';
+          }
+
+          const { data, error } = await supabase
+            .from('chat_messages')
+            .insert({
+              sender_name: senderName,
+              kind: 'video',
+              body: caption.trim(),
+              media_path: uploaded.thumbPath,
+              media_mime: uploaded.mime,
+              media_size: rawFile.size,
+              duration_sec: durationSec ?? null,
+              video_relay: uploaded.relay,
+            })
+            .select()
+            .single();
+
+          if (error || !data) {
+            await purgeSafeVideoRelayChunks(uploaded.relay.chunks);
+            return error?.message ?? 'Could not save video message.';
+          }
+
+          const msg = data as ChatMessage;
+          // Save sender's own copy immediately in local IndexedDB so sender replays offline!
+          void saveVideoToVault(msg.id, rawFile, uploaded.mime);
+          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          if (uploaded.thumbPath) {
+            const signedThumb = await getSignedMediaUrl(uploaded.thumbPath);
+            if (signedThumb) {
+              setMediaUrls((prev) => ({ ...prev, [uploaded.thumbPath!]: signedThumb }));
+            }
+          }
+          return null;
+        }
+
+        // Photos & voice notes — STRICTLY permanent direct uploads (never auto-deleted!)
         const blobToUpload =
           kind === 'photo' && rawFile instanceof File ? await compressImage(rawFile) : rawFile;
         const mime =
           kind === 'photo' && blobToUpload.type === 'image/jpeg'
             ? 'image/jpeg'
-            : rawFile.type || (kind === 'voice' ? 'audio/webm' : kind === 'video' ? 'video/mp4' : 'image/jpeg');
+            : rawFile.type || (kind === 'voice' ? 'audio/webm' : 'image/jpeg');
         const ext =
           mime.includes('jpeg') || mime.includes('jpg')
             ? 'jpg'
@@ -647,10 +710,6 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
             ? 'png'
             : mime.includes('webp')
             ? 'webp'
-            : mime.includes('mp4')
-            ? 'mp4'
-            : mime.includes('quicktime')
-            ? 'mov'
             : mime.includes('ogg')
             ? 'ogg'
             : mime.includes('mpeg')
@@ -688,10 +747,28 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
         return null;
       } finally {
         setUploading(false);
+        setUploadProgress(null);
       }
     },
     [demoMode, messages, senderName, sharedQuotes, user]
   );
+
+  const markVideoRelayPurged = useCallback((msgId: string) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId && m.video_relay
+          ? {
+              ...m,
+              video_relay: {
+                ...m.video_relay,
+                status: 'purged',
+                purgedAt: new Date().toISOString(),
+              },
+            }
+          : m
+      )
+    );
+  }, []);
 
   const deleteMessage = useCallback(
     async (msg: ChatMessage) => {
@@ -705,6 +782,9 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
       const { error } = await supabase.from('chat_messages').delete().eq('id', msg.id);
       if (!error) {
         setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+        if (msg.video_relay?.chunks?.length) {
+          await purgeSafeVideoRelayChunks(msg.video_relay.chunks);
+        }
         if (msg.media_path) {
           await deleteChatMedia(msg.media_path);
         }
@@ -784,7 +864,10 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     [demoMode, messages, senderName, sharedQuotes, user]
   );
 
-  const totalStorageBytes = messages.reduce((sum, m) => sum + (m.media_size ?? 0), 0);
+  const totalStorageBytes = messages.reduce((sum, m) => {
+    if (m.video_relay?.status === 'purged') return sum;
+    return sum + (m.media_size ?? 0);
+  }, 0);
 
   return {
     messages,
@@ -800,6 +883,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     showToast,
     dismissToast,
     uploading,
+    uploadProgress,
     totalStorageBytes,
     partnerStatus,
     setTyping,
@@ -807,6 +891,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     reload: loadAll,
     sendTextMessage,
     sendMediaMessage,
+    markVideoRelayPurged,
     toggleReaction,
     deleteMessage,
     addSharedQuote,
