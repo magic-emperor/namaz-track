@@ -1,6 +1,7 @@
 {
-  "version": "1.4.3.3",
-  "build": 4,
+  "version": "1.4.3.4",
+  "build": 5,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "notes": "Fixed OTA zip paths, status bar overlap & Settings Update Now button"
+  "checksum": "afc1001a78d6bcbfe0af8a9bd8f5464195c08a68e8acb088afb5ff2f9f091c55",
+  "notes": "SHA-256 checksum OTA verification, status bar fix & Settings Update Now card"
 }
