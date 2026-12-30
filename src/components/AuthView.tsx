@@ -27,6 +27,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [showEmailForm, setShowEmailForm] = useState<boolean>(() => loadSavedAccounts().length === 0);
   const [email, setEmail] = useState('');
   const [preferredName, setPreferredName] = useState('');
+  const [showNameField, setShowNameField] = useState(false);
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,11 +79,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const chosenName = selected ? undefined : preferredName.trim();
-    if (!selected && !chosenName) {
-      setError('Please enter your display name.');
-      return;
-    }
+    const chosenName = selected ? undefined : preferredName.trim() || undefined;
     setSubmitting(true);
     const res = await onSignIn(email, password, chosenName);
     setSubmitting(false);
@@ -213,23 +210,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
           ) : (
             <>
               <label className="block">
-                <span className="font-semibold text-[15px] text-[var(--text)]">Your name</span>
-                <input
-                  type="text"
-                  maxLength={24}
-                  autoComplete="given-name"
-                  required
-                  value={preferredName}
-                  onChange={(e) => setPreferredName(e.target.value)}
-                  placeholder="e.g., Faizan or Mehnaz"
-                  className="field mt-1.5 text-[15px]"
-                />
-                <span className="mt-1 block text-[11.5px] text-[var(--text-muted)]">
-                  Shown across the app. You can edit it only once later in Settings.
-                </span>
-              </label>
-
-              <label className="block">
                 <span className="font-semibold text-[15px] text-[var(--text)]">Email</span>
                 <input
                   type="email"
@@ -241,6 +221,34 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   className="field mt-1.5 text-[15px]"
                 />
               </label>
+
+              {showNameField ? (
+                <label className="block">
+                  <span className="font-semibold text-[14px] text-[var(--text)]">
+                    Display name <span className="text-[var(--text-muted)] font-normal">(optional)</span>
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    autoComplete="given-name"
+                    value={preferredName}
+                    onChange={(e) => setPreferredName(e.target.value)}
+                    placeholder="e.g., Faizan or Mehnaz"
+                    className="field mt-1.5 text-[15px]"
+                  />
+                  <span className="mt-1 block text-[11.5px] text-[var(--text-muted)]">
+                    Only needed on your first sign-in — saved permanently to your account.
+                  </span>
+                </label>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowNameField(true)}
+                  className="text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                >
+                  First time signing in? Set your display name
+                </button>
+              )}
             </>
           )}
 

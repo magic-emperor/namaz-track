@@ -50,6 +50,16 @@ public class JourneyNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setSoundPrefs(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("soundEnabled", true));
+        String tone = call.getString("soundTone", "chime");
+        JourneyNotificationHelper.saveSoundPrefs(getContext(), enabled, tone);
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void cancelPrayerAlarms(PluginCall call) {
         PrayerAlarmScheduler.cancelAll(getContext());
         JSObject ret = new JSObject();

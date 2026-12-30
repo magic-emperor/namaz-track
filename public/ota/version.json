@@ -1,6 +1,6 @@
 {
-  "version": "1.4.3.1",
-  "build": 2,
+  "version": "1.4.3.2",
+  "build": 3,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "notes": "WhatsApp top action bar, floating reactions & opposite swipe-to-reply."
+  "notes": "Optional name login, saved partner nickname in replies, custom notification sounds & 0ms typing"
 }
