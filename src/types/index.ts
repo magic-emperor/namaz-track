@@ -244,6 +244,10 @@ export interface ChatMessage {
   reply_to_id?: string | null;
   reactions?: Record<string, string[]>;
   seen_by?: string[];
+  is_pinned?: boolean;
+  pinned_at?: string | null;
+  starred_by?: string[];
+  edited_at?: string | null;
   video_relay?: VideoRelayMeta | null;
   created_at: string;
 }

@@ -1,24 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  Bookmark,
   Check,
   CheckCheck,
   ChevronLeft,
+  Delete,
   Download,
   HelpCircle,
   Image as ImageIcon,
   Loader2,
   Mic,
+  MoreHorizontal,
   Palette,
   Paperclip,
-  Plus,
+  Pin,
   Reply,
   Search,
   Send,
   Smile,
   SmilePlus,
   Square,
-  Trash2,
   Video,
   X,
 } from 'lucide-react';
@@ -37,13 +39,15 @@ import {
 import {
   ALL_STICKERS,
   EMOJI_CATEGORIES,
-  INSTAGRAM_QUICK_REACTIONS,
   STICKER_PACKS,
   type ChatSticker,
 } from '../lib/emojiCatalog';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import { RelayVideoCard } from './RelayVideoCard';
 import { ChatWallpaperModal } from './ChatWallpaperModal';
+import { MediaLightbox, type LightboxPhotoItem } from './MediaLightbox';
+import { MessageActionSheet } from './MessageActionSheet';
+import { RichMessageText } from './RichMessageText';
 import { ConfirmModal } from './ConfirmModal';
 
 interface ChatViewProps {
@@ -59,6 +63,7 @@ interface ChatViewProps {
   mediaUrls: Record<string, string>;
   uploading: boolean;
   uploadProgress?: number | null;
+  uploadStatusText?: string | null;
   syncing?: boolean;
   partnerStatus: { online: boolean; name: string; typing: boolean; recording: boolean };
   onTypingChange: (isTyping: boolean) => void;
@@ -74,7 +79,11 @@ interface ChatViewProps {
     caption?: string,
     durationSec?: number
   ) => Promise<string | null>;
+  onSendMultiplePhotos: (files: File[], caption?: string) => Promise<string | null>;
   onVideoRelayPurged: (msgId: string) => void;
+  onEditMessage: (msg: ChatMessage, newBody: string) => Promise<string | null>;
+  onTogglePin: (msg: ChatMessage) => Promise<void>;
+  onToggleStar: (msg: ChatMessage) => Promise<void>;
   onToggleReaction: (msg: ChatMessage, emoji: string) => Promise<void>;
   onDeleteMessage: (msg: ChatMessage) => Promise<void>;
 }
@@ -144,17 +153,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
   mediaUrls,
   uploading,
   uploadProgress = null,
+  uploadStatusText = null,
   syncing = false,
   partnerStatus,
   onTypingChange,
   onRecordingChange,
   onSendText,
   onSendMedia,
+  onSendMultiplePhotos,
   onVideoRelayPurged,
+  onEditMessage,
+  onTogglePin,
+  onToggleStar,
   onToggleReaction,
   onDeleteMessage,
 }) => {
-  const [filter, setFilter] = useState<'all' | 'questions' | 'media'>('all');
+  const [filter, setFilter] = useState<'all' | 'questions' | 'media' | 'saved'>('all');
   const [text, setText] = useState<string>(() => {
     try {
       return localStorage.getItem(DRAFT_STORAGE_KEY) || '';
@@ -177,12 +191,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [emojiSearch, setEmojiSearch] = useState<string>('');
   const [stickerPack, setStickerPack] = useState<ChatSticker['pack']>('islamic');
   const [customStickerText, setCustomStickerText] = useState<string>('');
-  const [reactingMsgId, setReactingMsgId] = useState<string | null>(null);
+  const [actionSheetMsg, setActionSheetMsg] = useState<ChatMessage | null>(null);
   const [reactionPickerForMsg, setReactionPickerForMsg] = useState<ChatMessage | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
+  const [pinnedCycleIdx, setPinnedCycleIdx] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [avatarLightboxUrl, setAvatarLightboxUrl] = useState<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef<boolean>(false);
 
   // Swipe-left to reply state
   const [swipingId, setSwipingId] = useState<string | null>(null);
@@ -208,15 +227,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const stickToBottomRef = useRef<boolean>(true);
   const lastTapRef = useRef<{ id: string; at: number }>({ id: '', at: 0 });
 
-  // Persist half-typed draft across tab switches / Back presses
+  // Persist half-typed draft reliably across tab switches, Back presses, and mobile swipe-close
   useEffect(() => {
-    try {
-      if (text) localStorage.setItem(DRAFT_STORAGE_KEY, text);
-      else localStorage.removeItem(DRAFT_STORAGE_KEY);
-    } catch {
-      // Ignore
-    }
-  }, [text]);
+    const saveDraft = () => {
+      try {
+        if (text && !editingMsg) localStorage.setItem(DRAFT_STORAGE_KEY, text);
+        else if (!text && !editingMsg) localStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
+    };
+    saveDraft();
+    window.addEventListener('pagehide', saveDraft);
+    document.addEventListener('visibilitychange', saveDraft);
+    return () => {
+      window.removeEventListener('pagehide', saveDraft);
+      document.removeEventListener('visibilitychange', saveDraft);
+    };
+  }, [editingMsg, text]);
 
   // Auto-grow composer textarea smoothly up to ~4 lines (96px), just like WhatsApp
   useEffect(() => {
@@ -267,13 +295,53 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return map;
   }, [messages]);
 
+  const actorId = currentUserId ?? currentSenderName;
+
+  const pinnedMessages = useMemo(
+    () => messages.filter((m) => Boolean(m.is_pinned)),
+    [messages]
+  );
+
+  const activePinned =
+    pinnedMessages.length > 0
+      ? pinnedMessages[pinnedCycleIdx % pinnedMessages.length]
+      : null;
+
+  const galleryPhotos = useMemo<LightboxPhotoItem[]>(() => {
+    const items: LightboxPhotoItem[] = [];
+    for (const m of messages) {
+      if (m.kind !== 'photo' || !m.media_path) continue;
+      const u = mediaUrls[m.media_path];
+      if (!u) continue;
+      const isMine =
+        (currentUserId && m.sender_id === currentUserId) ||
+        (!m.sender_id && m.sender_name === currentSenderName);
+      items.push({
+        id: m.id,
+        url: u,
+        senderName: !isMine && partnerNickname?.trim() ? partnerNickname.trim() : m.sender_name,
+        timeLabel: `${formatDayPill(m.created_at)} · ${formatMsgTime(m.created_at)}`,
+        caption: m.body || undefined,
+      });
+    }
+    return items;
+  }, [currentSenderName, currentUserId, mediaUrls, messages, partnerNickname]);
+
+  const openPhotoInLightbox = (msgId: string) => {
+    const idx = galleryPhotos.findIndex((p) => p.id === msgId);
+    if (idx >= 0) setLightboxIndex(idx);
+  };
+
   const visibleMessages = useMemo(() => {
     if (filter === 'questions') return messages.filter((m) => m.kind === 'question');
     if (filter === 'media') {
       return messages.filter((m) => m.kind === 'photo' || m.kind === 'video' || m.kind === 'voice');
     }
+    if (filter === 'saved') {
+      return messages.filter((m) => (m.starred_by ?? []).includes(actorId));
+    }
     return messages;
-  }, [filter, messages]);
+  }, [actorId, filter, messages]);
 
   // Keep newest messages cleanly visible above the composer whenever messages arrive
   useEffect(() => {
@@ -339,17 +407,34 @@ export const ChatView: React.FC<ChatViewProps> = ({
     window.setTimeout(() => inputRef.current?.focus(), 60);
   };
 
-  const handleTouchStart = (msgId: string, e: React.TouchEvent) => {
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleTouchStart = (msg: ChatMessage, e: React.TouchEvent) => {
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
-    setSwipingId(msgId);
+    setSwipingId(msg.id);
     setSwipeOffset(0);
+    longPressTriggeredRef.current = false;
+    cancelLongPress();
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      setSwipingId(null);
+      setSwipeOffset(0);
+      if ('vibrate' in navigator) navigator.vibrate(20);
+      setActionSheetMsg(msg);
+    }, 420);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
     if (!swipingId) return;
     const dx = e.touches[0].clientX - touchStartXRef.current;
     const dy = Math.abs(e.touches[0].clientY - touchStartYRef.current);
+    if (Math.abs(dx) > 10 || dy > 10) cancelLongPress();
     if (dy > 36) return;
     if (dx < 0) {
       setSwipeOffset(Math.max(-68, dx));
@@ -357,6 +442,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const handleTouchEnd = (msg: ChatMessage) => {
+    cancelLongPress();
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      return;
+    }
     if (swipeOffset <= -48) {
       if ('vibrate' in navigator) navigator.vibrate(15);
       triggerReply(msg);
@@ -370,6 +460,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (!text.trim()) return;
     setError(null);
     const body = text;
+
+    if (editingMsg) {
+      const target = editingMsg;
+      setEditingMsg(null);
+      setText('');
+      onTypingChange(false);
+      const err = await onEditMessage(target, body);
+      if (err) setError(err);
+      return;
+    }
+
     const replyId = replyingTo?.id ?? null;
     setText('');
     setReplyingTo(null);
@@ -380,11 +481,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>, kind: 'photo' | 'video') => {
-    const file = e.target.files?.[0];
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (picked.length === 0) return;
     setError(null);
-    const err = await onSendMedia(file, kind, text);
+
+    if (kind === 'photo' && picked.length > 1) {
+      const caption = text;
+      setText('');
+      const err = await onSendMultiplePhotos(picked, caption);
+      if (err) setError(err);
+      return;
+    }
+
+    const err = await onSendMedia(picked[0], kind, text);
     if (err) setError(err);
     else setText('');
   };
@@ -489,40 +599,92 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onClose={() => setShowWallpaperModal(false)}
       />
 
-      {/* Fullscreen Photo Lightbox */}
-      {lightboxUrl && (
+      {/* Stylish Long-Press Action Sheet + Floating Reactions (tap anywhere outside to close!) */}
+      <MessageActionSheet
+        msg={actionSheetMsg}
+        isMine={
+          Boolean(
+            actionSheetMsg &&
+              ((currentUserId && actionSheetMsg.sender_id === currentUserId) ||
+                (!actionSheetMsg.sender_id && actionSheetMsg.sender_name === currentSenderName))
+          )
+        }
+        isStarred={Boolean(
+          actionSheetMsg && (actionSheetMsg.starred_by ?? []).includes(actorId)
+        )}
+        senderLabel={
+          actionSheetMsg
+            ? (currentUserId && actionSheetMsg.sender_id === currentUserId) ||
+              (!actionSheetMsg.sender_id && actionSheetMsg.sender_name === currentSenderName)
+              ? actionSheetMsg.sender_name
+              : partnerNickname?.trim() || actionSheetMsg.sender_name
+            : ''
+        }
+        preview={actionSheetMsg ? previewSnippet(actionSheetMsg) : ''}
+        onReact={(emoji) => {
+          if (actionSheetMsg) void onToggleReaction(actionSheetMsg, emoji);
+        }}
+        onOpenFullEmojiReact={() => {
+          if (!actionSheetMsg) return;
+          setReactionPickerForMsg(actionSheetMsg);
+          setEmojiSearch('');
+          setPickerTab('emoji');
+          setShowEmojiPicker(true);
+        }}
+        onReply={() => actionSheetMsg && triggerReply(actionSheetMsg)}
+        onCopy={() => {
+          if (actionSheetMsg?.body && navigator.clipboard) {
+            void navigator.clipboard.writeText(actionSheetMsg.body);
+            setSavingNotice('Copied');
+            window.setTimeout(() => setSavingNotice(null), 1500);
+          }
+        }}
+        onTogglePin={() => actionSheetMsg && void onTogglePin(actionSheetMsg)}
+        onToggleStar={() => actionSheetMsg && void onToggleStar(actionSheetMsg)}
+        onEdit={() => {
+          if (!actionSheetMsg) return;
+          setReplyingTo(null);
+          setEditingMsg(actionSheetMsg);
+          setText(actionSheetMsg.body || '');
+          window.setTimeout(() => inputRef.current?.focus(), 60);
+        }}
+        onDelete={() => actionSheetMsg && setDeleteTarget(actionSheetMsg)}
+        onClose={() => setActionSheetMsg(null)}
+      />
+
+      {/* Upgraded Swipeable Fullscreen Photo Gallery Lightbox */}
+      <MediaLightbox
+        items={lightboxIndex !== null ? galleryPhotos : []}
+        activeIndex={lightboxIndex ?? 0}
+        savingLabel={savingNotice}
+        onChangeIndex={setLightboxIndex}
+        onSave={(item) =>
+          void handleSaveCrossOriginPhoto(item.url, `journey-photo-${item.id.slice(0, 8)}.jpg`)
+        }
+        onClose={() => setLightboxIndex(null)}
+      />
+
+      {/* Partner Avatar Fullscreen Preview */}
+      {avatarLightboxUrl && (
         <div
           role="dialog"
           aria-modal="true"
-          onClick={() => setLightboxUrl(null)}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-4"
+          onClick={() => setAvatarLightboxUrl(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/92 p-5"
         >
-          <div className="mb-3 flex w-full max-w-[430px] items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleSaveCrossOriginPhoto(lightboxUrl, `journey-photo-${Date.now()}.jpg`);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-white/25"
-            >
-              <Download className="h-4 w-4" />
-              {savingNotice || 'Save'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLightboxUrl(null)}
-              aria-label="Close photo"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setAvatarLightboxUrl(null)}
+            aria-label="Close photo"
+            className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
           <img
-            src={lightboxUrl}
-            alt="Full size preview"
+            src={avatarLightboxUrl}
+            alt="Profile photo"
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[82dvh] max-w-full rounded-[16px] object-contain"
+            className="max-h-[80dvh] max-w-full rounded-[20px] object-contain"
           />
         </div>
       )}
@@ -545,7 +707,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 {/* WhatsApp-style Partner DP with overlapping live status dot */}
                 <button
                   type="button"
-                  onClick={() => partnerAvatarUrl && setLightboxUrl(partnerAvatarUrl)}
+                  onClick={() => partnerAvatarUrl && setAvatarLightboxUrl(partnerAvatarUrl)}
                   aria-label={`${displayPartner} profile photo`}
                   className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--accent-soft)] text-[14px] font-semibold text-[var(--accent)]"
                 >
@@ -600,6 +762,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     { id: 'all', label: 'All' },
                     { id: 'questions', label: 'Qs' },
                     { id: 'media', label: 'Media' },
+                    { id: 'saved', label: 'Saved' },
                   ] as const
                 ).map((f) => {
                   const active = filter === f.id;
@@ -638,6 +801,40 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </button>
               </div>
             </div>
+            {activePinned && (
+              <div className="mt-1.5 flex items-center justify-between gap-2 rounded-[12px] border border-[var(--gold)]/45 bg-[var(--gold-soft)]/70 px-2.5 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    document
+                      .getElementById(`msg-${activePinned.id}`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    if (pinnedMessages.length > 1) {
+                      setPinnedCycleIdx((i) => (i + 1) % pinnedMessages.length);
+                    }
+                  }}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                >
+                  <Pin className="h-3.5 w-3.5 shrink-0 text-[var(--gold)]" />
+                  <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[var(--text)]">
+                    {previewSnippet(activePinned)}
+                  </span>
+                  {pinnedMessages.length > 1 && (
+                    <span className="shrink-0 text-[10px] font-bold tabular-nums text-[var(--gold)]">
+                      {(pinnedCycleIdx % pinnedMessages.length) + 1}/{pinnedMessages.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Unpin message"
+                  onClick={() => void onTogglePin(activePinned)}
+                  className="shrink-0 p-0.5 text-[var(--text-muted)] hover:text-[var(--text)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
             {syncing && (
               <div className="mt-1 flex items-center justify-center gap-1.5 text-[10.5px] font-semibold text-[var(--text-muted)]">
                 <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />
@@ -682,6 +879,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               ? 'No Deen questions asked yet. Tap "Ask a Question" below to send one.'
               : filter === 'media'
               ? 'No photos, videos, or voice notes shared yet.'
+              : filter === 'saved'
+              ? 'No saved messages yet. Long-press any message and tap “Save message”.'
               : 'No messages yet. Say Assalamu Alaikum, ask a question, or send a voice note.'}
           </div>
         ) : (
@@ -707,9 +906,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 )}
                 <div
                   id={`msg-${msg.id}`}
-                  onTouchStart={(e) => handleTouchStart(msg.id, e)}
+                  onTouchStart={(e) => handleTouchStart(msg, e)}
                   onTouchMove={handleTouchMove}
                   onTouchEnd={() => handleTouchEnd(msg)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setActionSheetMsg(msg);
+                  }}
                   onDoubleClick={() => void onToggleReaction(msg, '❤️')}
                   onClick={() => {
                     const now = Date.now();
@@ -774,35 +977,39 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {msg.is_pinned && (
+                        <Pin className="h-3 w-3 opacity-80" aria-label="Pinned" />
+                      )}
+                      {(msg.starred_by ?? []).includes(actorId) && (
+                        <Bookmark
+                          className="h-3 w-3 opacity-85"
+                          fill="currentColor"
+                          aria-label="Saved"
+                        />
+                      )}
                       <button
                         type="button"
                         aria-label="React to message"
-                        onClick={() =>
-                          setReactingMsgId((prev) => (prev === msg.id ? null : msg.id))
-                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActionSheetMsg(msg);
+                        }}
                         className="opacity-65 transition hover:opacity-100"
                       >
                         <SmilePlus className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
-                        aria-label="Reply to message"
-                        onClick={() => triggerReply(msg)}
+                        aria-label="Message options"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActionSheetMsg(msg);
+                        }}
                         className="opacity-65 transition hover:opacity-100"
                       >
-                        <Reply className="h-3.5 w-3.5" />
+                        <MoreHorizontal className="h-3.5 w-3.5" />
                       </button>
-                      {isMine && (
-                        <button
-                          type="button"
-                          aria-label="Delete message"
-                          onClick={() => setDeleteTarget(msg)}
-                          className="opacity-65 transition hover:opacity-100"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      )}
                     </div>
                   </div>
 
@@ -833,7 +1040,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         <div>
                           <button
                             type="button"
-                            onClick={() => setLightboxUrl(url)}
+                            onClick={() => openPhotoInLightbox(msg.id)}
                             className="block w-full"
                             aria-label="View photo full screen"
                           >
@@ -964,43 +1171,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     })()
                   ) : (
                     msg.body && (
-                      <p className="mt-1 whitespace-pre-wrap break-words px-0.5">{msg.body}</p>
+                      <div className="mt-1 px-0.5">
+                        <RichMessageText text={msg.body} isMine={isMine} />
+                      </div>
                     )
                   )}
                 </div>
-
-                {/* Instagram-style Reaction Bar + "+" for ANY emoji */}
-                {reactingMsgId === msg.id && (
-                  <div className="mt-1 inline-flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-md">
-                    {INSTAGRAM_QUICK_REACTIONS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => {
-                          void onToggleReaction(msg, emoji);
-                          setReactingMsgId(null);
-                        }}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-[18px] transition hover:scale-125 hover:bg-[var(--accent-soft)]"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      aria-label="Choose any emoji reaction"
-                      onClick={() => {
-                        setReactingMsgId(null);
-                        setReactionPickerForMsg(msg);
-                        setEmojiSearch('');
-                        setPickerTab('emoji');
-                        setShowEmojiPicker(true);
-                      }}
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg)] text-[var(--text-muted)] transition hover:bg-[var(--accent-soft)] hover:text-[var(--text)]"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  </div>
-                )}
 
                 {/* Reaction Badges */}
                 {msg.reactions && Object.keys(msg.reactions).length > 0 && (
@@ -1037,9 +1213,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </div>
                 )}
 
-                {/* Timestamp + Seen Read Receipt */}
+                {/* Timestamp + Edited + Seen Read Receipt */}
                 <span className="mt-0.5 inline-flex items-center gap-1 px-1 text-[11px] text-[var(--text-muted)]">
                   <span>{formatMsgTime(msg.created_at)}</span>
+                  {msg.edited_at && <span className="italic opacity-75">edited</span>}
                   {isMine &&
                     ((msg.seen_by ?? []).some((id) => id !== currentUserId) ? (
                       <span
@@ -1077,8 +1254,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
         )}
       </div>
 
-      {/* Subtle Photo Download Notice */}
-      {savingNotice && !lightboxUrl && (
+      {/* Subtle Photo Download / Copy Notice */}
+      {savingNotice && lightboxIndex === null && (
         <div className="mx-2.5 mb-1 shrink-0 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-center text-[11.5px] font-semibold text-[var(--accent)]">
           {savingNotice}
         </div>
@@ -1103,7 +1280,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <div className="flex items-center gap-2">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
             <span>
-              {uploadProgress !== null
+              {uploadStatusText
+                ? uploadStatusText
+                : uploadProgress !== null
                 ? `Uploading video relay… ${uploadProgress}%`
                 : 'Uploading securely…'}
             </span>
@@ -1147,8 +1326,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         ) : (
           <form onSubmit={handleSend} className="space-y-1.5">
+            {/* Editing Message Strip */}
+            {editingMsg && (
+              <div className="flex items-center justify-between gap-2 rounded-[12px] border-l-2 border-[var(--accent)] bg-[var(--accent-soft)]/60 px-3 py-1.5 text-[12px]">
+                <div className="min-w-0">
+                  <div className="font-semibold text-[var(--accent)]">Editing message</div>
+                  <div className="truncate text-[var(--text-muted)]">{editingMsg.body}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMsg(null);
+                    setText('');
+                  }}
+                  aria-label="Cancel edit"
+                  className="shrink-0 p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
             {/* Replying-to preview strip */}
-            {replyingTo && (
+            {replyingTo && !editingMsg && (
               <div className="flex items-center justify-between gap-2 rounded-[12px] border-l-2 border-[var(--gold)] bg-[var(--bg)] px-3 py-1.5 text-[12px]">
                 <div className="min-w-0">
                   <div className="font-semibold text-[var(--gold)]">
@@ -1173,6 +1373,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               ref={photoInputRef}
               type="file"
               accept="image/*"
+              multiple
               hidden
               onChange={(e) => void handleFilePick(e, 'photo')}
             />
@@ -1231,17 +1432,31 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       ))
                     )}
                   </div>
-                  <button
-                    type="button"
-                    aria-label="Close picker"
-                    onClick={() => {
-                      setShowEmojiPicker(false);
-                      setReactionPickerForMsg(null);
-                    }}
-                    className="p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {!reactionPickerForMsg && text.length > 0 && (
+                      <button
+                        type="button"
+                        aria-label="Delete last character"
+                        onClick={() =>
+                          setText((prev) => Array.from(prev).slice(0, -1).join(''))
+                        }
+                        className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                      >
+                        <Delete className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Close picker"
+                      onClick={() => {
+                        setShowEmojiPicker(false);
+                        setReactionPickerForMsg(null);
+                      }}
+                      className="p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 {pickerTab === 'emoji' || reactionPickerForMsg ? (
@@ -1344,8 +1559,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                       setReactionPickerForMsg(null);
                                       setShowEmojiPicker(false);
                                     } else {
+                                      // Keep picker open so user can tap MULTIPLE emojis without keyboard jumping up!
                                       setText((prev) => prev + it.char);
-                                      inputRef.current?.focus();
                                     }
                                   }}
                                   className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
@@ -1373,8 +1588,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                       setReactionPickerForMsg(null);
                                       setShowEmojiPicker(false);
                                     } else {
+                                      // Keep picker open so user can tap MULTIPLE emojis without keyboard jumping up!
                                       setText((prev) => prev + it.char);
-                                      inputRef.current?.focus();
                                     }
                                   }}
                                   className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
