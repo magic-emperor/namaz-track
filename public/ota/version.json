@@ -1,7 +1,7 @@
 {
-  "version": "1.4.3.5",
-  "build": 6,
+  "version": "1.4.3.6",
+  "build": 7,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "checksum": "d68cb2643a2a9f23ee8b64581ba5a549358b9a72733c53e097d9409b9a90d179",
-  "notes": "Tight top spacing, keep message selected on + reaction & sleek emoji search"
+  "checksum": "bed807a92c6b03db69118cc53fa5d4376516428bfb3bc7e058620c01036b7cff",
+  "notes": "WhatsApp-style compact emoji & sticker search strip"
 }

@@ -969,6 +969,79 @@ export const ChatView: React.FC<ChatViewProps> = ({
     ]
   );
 
+  // Memoized horizontal single-row strip for WhatsApp-exact compact emoji search mode
+  const renderedEmojiSearchStrip = useMemo(() => {
+    const q = emojiSearch.trim().toLowerCase();
+    const matchedEmojis = q
+      ? EMOJI_CATEGORIES.flatMap((c) => c.items).filter(
+          (it) => it.tags.includes(q) || it.char.includes(q)
+        )
+      : EMOJI_CATEGORIES.flatMap((c) => c.items).slice(0, 60);
+
+    const matchedStickers =
+      !reactionPickerForMsg && q
+        ? ALL_STICKERS.filter(
+            (s) => s.label.toLowerCase().includes(q) || s.pack.toLowerCase().includes(q)
+          ).slice(0, 8)
+        : [];
+
+    if (matchedEmojis.length === 0 && matchedStickers.length === 0) {
+      return (
+        <span className="px-2 py-2 text-[12px] text-[var(--text-muted)]">
+          No emoji or sticker matches “{emojiSearch}”
+        </span>
+      );
+    }
+
+    return (
+      <>
+        {matchedEmojis.map((it, idx) => (
+          <button
+            key={`strip-${it.char}-${idx}`}
+            type="button"
+            onClick={() => {
+              if (reactionPickerForMsg) {
+                void renderHandlersRef.current.onToggleReaction(reactionPickerForMsg, it.char);
+                setReactionPickerForMsg(null);
+                setActionSheetMsg(null);
+                setEmojiSearch('');
+                setEmojiSearchOpen(false);
+                setShowEmojiPicker(false);
+              } else {
+                setText((prev) => prev + it.char);
+              }
+            }}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[27px] transition hover:bg-[var(--accent-soft)] active:scale-90"
+          >
+            {it.char}
+          </button>
+        ))}
+        {matchedStickers.map((s) => (
+          <button
+            key={`strip-st-${s.id}`}
+            type="button"
+            onClick={async () => {
+              await onSendText(s.label, 'sticker', replyingTo?.id ?? null);
+              setReplyingTo(null);
+              setEmojiSearch('');
+              setEmojiSearchOpen(false);
+              setShowEmojiPicker(false);
+            }}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11.5px] font-semibold"
+            style={{
+              background: s.bg,
+              borderColor: s.border,
+              color: s.text,
+            }}
+          >
+            <span className="text-[16px]">{s.emoji}</span>
+            <span className="whitespace-nowrap">{s.label}</span>
+          </button>
+        ))}
+      </>
+    );
+  }, [emojiSearch, onSendText, reactionPickerForMsg, replyingTo]);
+
   // Memoize emoji grid so tapping emojis / typing doesn't re-create 260+ buttons every render
   const renderedEmojiContent = useMemo(() => {
     const q = emojiSearch.trim().toLowerCase();
@@ -1939,121 +2012,136 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
 
             {/* WhatsApp-clean Emoji & All-Moods Sticker Drawer */}
-            {showEmojiPicker && (
-              <div className="rounded-[16px] border border-[var(--border)] bg-[var(--bg)] p-2.5">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  {emojiSearchOpen && (pickerTab === 'emoji' || reactionPickerForMsg) ? (
-                    <div className="flex flex-1 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1">
-                      <Search className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                      <input
-                        ref={emojiSearchInputRef}
-                        type="text"
-                        autoFocus
-                        value={emojiSearch}
-                        onChange={(e) => setEmojiSearch(e.target.value)}
-                        placeholder="Search emojis…"
-                        className="w-full bg-transparent text-[12.5px] outline-none placeholder:text-[var(--text-muted)]"
-                      />
+            {showEmojiPicker &&
+              (emojiSearchOpen && (pickerTab === 'emoji' || reactionPickerForMsg) ? (
+                /* WhatsApp-exact compact search: single horizontal emoji strip + slim ← Search bar so chat stays wide open! */
+                <div className="space-y-1 pt-0.5">
+                  <div className="flex items-center gap-1 overflow-x-auto px-0.5 py-0.5">
+                    {renderedEmojiSearchStrip}
+                  </div>
+                  <div className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-1">
+                    <button
+                      type="button"
+                      aria-label="Back to all emojis"
+                      onClick={() => {
+                        setEmojiSearch('');
+                        setEmojiSearchOpen(false);
+                      }}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                    >
+                      <ArrowLeft className="h-4.5 w-4.5" />
+                    </button>
+                    <input
+                      ref={emojiSearchInputRef}
+                      type="text"
+                      autoFocus
+                      value={emojiSearch}
+                      onChange={(e) => setEmojiSearch(e.target.value)}
+                      placeholder="Search emoji and stickers"
+                      className="w-full bg-transparent text-[14px] text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]"
+                    />
+                    {emojiSearch && (
                       <button
                         type="button"
-                        aria-label="Close emoji search"
+                        aria-label="Clear search"
                         onClick={() => {
                           setEmojiSearch('');
-                          setEmojiSearchOpen(false);
+                          emojiSearchInputRef.current?.focus();
                         }}
-                        className="text-[var(--text-muted)] hover:text-[var(--text)]"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-[16px] border border-[var(--border)] bg-[var(--bg)] p-2.5">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {(pickerTab === 'emoji' || reactionPickerForMsg) && (
+                        <button
+                          type="button"
+                          aria-label="Search emojis"
+                          onClick={() => {
+                            setEmojiSearchOpen(true);
+                            window.setTimeout(() => emojiSearchInputRef.current?.focus(), 40);
+                          }}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--text-muted)] transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                        >
+                          <Search className="h-4 w-4" />
+                        </button>
+                      )}
+                      {reactionPickerForMsg ? (
+                        <span className="rounded-full bg-[var(--gold-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--gold)]">
+                          React to {getMsgSenderLabel(reactionPickerForMsg)}
+                        </span>
+                      ) : (
+                        (['emoji', 'sticker'] as const).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => {
+                              setPickerTab(t);
+                              setEmojiSearchOpen(false);
+                              setEmojiSearch('');
+                            }}
+                            className="rounded-full px-3 py-1 text-[11.5px] font-semibold"
+                            style={
+                              pickerTab === t
+                                ? {
+                                    backgroundColor: 'var(--accent)',
+                                    color: 'var(--accent-contrast)',
+                                  }
+                                : {
+                                    backgroundColor: 'var(--surface)',
+                                    color: 'var(--text-muted)',
+                                  }
+                            }
+                          >
+                            {t === 'emoji' ? 'Emojis' : 'Stickers (42)'}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {!reactionPickerForMsg && text.length > 0 && (
+                        <button
+                          type="button"
+                          aria-label="Delete last character"
+                          onClick={() =>
+                            setText((prev) => Array.from(prev).slice(0, -1).join(''))
+                          }
+                          className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                        >
+                          <Delete className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label="Close picker"
+                        onClick={() => {
+                          setShowEmojiPicker(false);
+                          setEmojiSearchOpen(false);
+                          setEmojiSearch('');
+                          if (reactionPickerForMsg) {
+                            setReactionPickerForMsg(null);
+                            setActionSheetMsg(null);
+                          }
+                        }}
+                        className="p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                  ) : (
-                    <>
-                      <div className="flex items-center gap-1.5">
-                        {(pickerTab === 'emoji' || reactionPickerForMsg) && (
-                          <button
-                            type="button"
-                            aria-label="Search emojis"
-                            onClick={() => {
-                              setEmojiSearchOpen(true);
-                              window.setTimeout(() => emojiSearchInputRef.current?.focus(), 40);
-                            }}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--text-muted)] transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
-                          >
-                            <Search className="h-4 w-4" />
-                          </button>
-                        )}
-                        {reactionPickerForMsg ? (
-                          <span className="rounded-full bg-[var(--gold-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--gold)]">
-                            React to {getMsgSenderLabel(reactionPickerForMsg)}
-                          </span>
-                        ) : (
-                          (['emoji', 'sticker'] as const).map((t) => (
-                            <button
-                              key={t}
-                              type="button"
-                              onClick={() => {
-                                setPickerTab(t);
-                                setEmojiSearchOpen(false);
-                                setEmojiSearch('');
-                              }}
-                              className="rounded-full px-3 py-1 text-[11.5px] font-semibold"
-                              style={
-                                pickerTab === t
-                                  ? {
-                                      backgroundColor: 'var(--accent)',
-                                      color: 'var(--accent-contrast)',
-                                    }
-                                  : {
-                                      backgroundColor: 'var(--surface)',
-                                      color: 'var(--text-muted)',
-                                    }
-                              }
-                            >
-                              {t === 'emoji' ? 'Emojis' : 'Stickers (42)'}
-                            </button>
-                          ))
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {!reactionPickerForMsg && text.length > 0 && (
-                          <button
-                            type="button"
-                            aria-label="Delete last character"
-                            onClick={() =>
-                              setText((prev) => Array.from(prev).slice(0, -1).join(''))
-                            }
-                            className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-                          >
-                            <Delete className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          aria-label="Close picker"
-                          onClick={() => {
-                            setShowEmojiPicker(false);
-                            setEmojiSearchOpen(false);
-                            setEmojiSearch('');
-                            if (reactionPickerForMsg) {
-                              setReactionPickerForMsg(null);
-                              setActionSheetMsg(null);
-                            }
-                          }}
-                          className="p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {pickerTab === 'emoji' || reactionPickerForMsg ? (
-                  /* Continuous Scrollable Emoji Grid — zero bulky category pills! */
-                  <div className="max-h-[245px] space-y-2 overflow-y-auto pr-0.5">
-                    {renderedEmojiContent}
                   </div>
-                ) : (
+
+                  {pickerTab === 'emoji' || reactionPickerForMsg ? (
+                    /* Continuous Scrollable Emoji Grid — zero bulky category pills! */
+                    <div className="max-h-[245px] space-y-2 overflow-y-auto pr-0.5">
+                      {renderedEmojiContent}
+                    </div>
+                  ) : (
                   <div className="space-y-2">
                     {/* Sticker Pack Tabs */}
                     <div className="flex gap-1 overflow-x-auto pb-0.5">
@@ -2142,7 +2230,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </div>
                 )}
               </div>
-            )}
+              ))}
 
           </form>
         )}
