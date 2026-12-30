@@ -32,6 +32,7 @@ import { TasbihView } from './components/TasbihView';
 import { NotificationSettingsView } from './components/NotificationSettingsView';
 import { SettingsView } from './components/SettingsView';
 import { SiteFooter } from './components/SiteFooter';
+import { syncNativeStatusBar } from './lib/nativeBridge';
 
 const VALID_TABS = new Set<TabId>([
   'today',
@@ -166,6 +167,10 @@ export const App: React.FC = () => {
   const quran = useQuranProgress(auth.user, auth.demoMode);
   const quranAudio = useQuranAudio({ onProgressUpdate: (p) => void quran.updateProgress(p) });
   const theme = useTheme(auth.user || auth.demoMode ? tracker.settings.theme : undefined);
+
+  useEffect(() => {
+    void syncNativeStatusBar(theme.isDark);
+  }, [theme.isDark]);
 
   const streaks = useMemo(
     () => calculateStreaks(tracker.entries, tracker.today),
