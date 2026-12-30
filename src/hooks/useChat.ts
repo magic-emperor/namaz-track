@@ -99,6 +99,22 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
   const toastHideTimerRef = useRef<number | null>(null);
   const toastRemoveTimerRef = useRef<number | null>(null);
 
+  // Refs prevent Realtime WebSocket teardown when opening Chat or toggling preferences!
+  const isChatOpenRef = useRef<boolean>(isChatOpen);
+  const notifPrefsRef = useRef<NotificationPrefs>(notifPrefs);
+  const lastTypingSentAtRef = useRef<number>(0);
+  const lastTypingStateRef = useRef<boolean>(false);
+  const typingIdleTimerRef = useRef<number | null>(null);
+  const [syncing, setSyncing] = useState<boolean>(false);
+
+  useEffect(() => {
+    isChatOpenRef.current = isChatOpen;
+  }, [isChatOpen]);
+
+  useEffect(() => {
+    notifPrefsRef.current = notifPrefs;
+  }, [notifPrefs]);
+
   // Keep offline cache fresh whenever messages/quotes change
   useEffect(() => {
     if (demoMode || messages.length === 0) return;
@@ -227,26 +243,38 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     }
 
     if (!user || !supabase) return;
+    setSyncing(true);
+    try {
+      // Fetch NEWEST messages first (descending) then reverse so NO recent chats are ever cut off!
+      const [mRes, qRes] = await Promise.all([
+        supabase
+          .from('chat_messages')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(0, PAGE_SIZE - 1),
+        supabase.from('shared_quotes').select('*').order('created_at', { ascending: false }).limit(150),
+      ]);
 
-    // Fetch NEWEST messages first (descending) then reverse so NO recent chats are ever cut off!
-    const [mRes, qRes] = await Promise.all([
-      supabase
-        .from('chat_messages')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .range(0, PAGE_SIZE - 1),
-      supabase.from('shared_quotes').select('*').order('created_at', { ascending: false }).limit(150),
-    ]);
-
-    if (!mRes.error && mRes.data) {
-      const descList = mRes.data as ChatMessage[];
-      setHasMoreOlder(descList.length === PAGE_SIZE);
-      const chronList = [...descList].reverse();
-      setMessages(chronList);
-      void loadSignedUrlsFor(chronList);
-    }
-    if (!qRes.error && qRes.data) {
-      setSharedQuotes(qRes.data as SharedQuote[]);
+      if (!mRes.error && mRes.data) {
+        const descList = mRes.data as ChatMessage[];
+        setHasMoreOlder(descList.length === PAGE_SIZE);
+        const chronList = [...descList].reverse();
+        setMessages((prev) => {
+          // Merge by id so live incoming messages during fetch are never lost
+          const byId = new Map<string, ChatMessage>();
+          for (const m of prev) byId.set(m.id, m);
+          for (const m of chronList) byId.set(m.id, m);
+          return Array.from(byId.values()).sort((a, b) =>
+            a.created_at.localeCompare(b.created_at)
+          );
+        });
+        void loadSignedUrlsFor(chronList);
+      }
+      if (!qRes.error && qRes.data) {
+        setSharedQuotes(qRes.data as SharedQuote[]);
+      }
+    } finally {
+      setSyncing(false);
     }
   }, [demoMode, loadSignedUrlsFor, user]);
 
@@ -335,19 +363,23 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     void markUnseenAsRead();
   }, [markUnseenAsRead]);
 
+  // Refresh silently when tab wakes up or regains network (even if Chat was already open)
   useEffect(() => {
-    if (!isChatOpen) return;
-    const onFocusOrVis = () => {
-      void markUnseenAsRead();
+    if (demoMode || !user) return;
+    const onWake = () => {
+      if (document.visibilityState === 'hidden') return;
       void loadAll();
+      if (isChatOpenRef.current) void markUnseenAsRead();
     };
-    window.addEventListener('focus', onFocusOrVis);
-    document.addEventListener('visibilitychange', onFocusOrVis);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('online', onWake);
+    document.addEventListener('visibilitychange', onWake);
     return () => {
-      window.removeEventListener('focus', onFocusOrVis);
-      document.removeEventListener('visibilitychange', onFocusOrVis);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('online', onWake);
+      document.removeEventListener('visibilitychange', onWake);
     };
-  }, [isChatOpen, loadAll, markUnseenAsRead]);
+  }, [demoMode, loadAll, markUnseenAsRead, user]);
 
   // Combined Realtime Presence + Broadcast (instant typing, recording & heartbeat!)
   useEffect(() => {
@@ -442,16 +474,52 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     };
   }, [demoMode, markPartnerAlive, senderName, user]);
 
+  // Throttled typing/recording signal — eliminates network spam on every keystroke!
   const sendActivitySignal = useCallback(
     (typing: boolean, recording: boolean) => {
       const ch = presenceChannelRef.current;
       if (!ch || demoMode || !user) return;
+
+      const now = Date.now();
+      if (typing && !recording) {
+        if (typingIdleTimerRef.current !== null) {
+          window.clearTimeout(typingIdleTimerRef.current);
+        }
+        typingIdleTimerRef.current = window.setTimeout(() => {
+          lastTypingStateRef.current = false;
+          typingIdleTimerRef.current = null;
+          void ch.send({
+            type: 'broadcast',
+            event: 'activity',
+            payload: { userId: user.id, name: senderName, typing: false, recording: false },
+          });
+        }, 2200);
+
+        if (lastTypingStateRef.current && now - lastTypingSentAtRef.current < 2500) {
+          return;
+        }
+        lastTypingStateRef.current = true;
+        lastTypingSentAtRef.current = now;
+        void ch.send({
+          type: 'broadcast',
+          event: 'activity',
+          payload: { userId: user.id, name: senderName, typing: true, recording: false },
+        });
+        return;
+      }
+
+      if (!typing && !recording && !lastTypingStateRef.current) return;
+      if (!typing && typingIdleTimerRef.current !== null) {
+        window.clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
+      lastTypingStateRef.current = typing;
+      lastTypingSentAtRef.current = now;
       void ch.send({
         type: 'broadcast',
         event: 'activity',
         payload: { userId: user.id, name: senderName, typing, recording },
       });
-      void ch.track({ name: senderName, typing, recording, at: Date.now() });
     },
     [demoMode, senderName, user]
   );
@@ -466,7 +534,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     [sendActivitySignal]
   );
 
-  // Supabase Realtime subscriptions for live chat & shared quotes
+  // Supabase Realtime subscriptions — stays connected PERMANENTLY (no teardown on tab/pref changes!)
   useEffect(() => {
     if (demoMode || !user || !supabase) return;
     const client = supabase;
@@ -479,19 +547,23 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
         (payload) => {
           const msg = payload.new as ChatMessage;
           setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-          if (msg.media_path) {
-            void getSignedMediaUrl(msg.media_path).then((url) => {
-              if (url && msg.media_path) {
-                setMediaUrls((prev) => ({ ...prev, [msg.media_path!]: url }));
+          const pathToSign =
+            msg.media_path && !isSafeRelayChunkPath(msg.media_path)
+              ? msg.media_path
+              : msg.video_relay?.thumbPath ?? null;
+          if (pathToSign) {
+            void getSignedMediaUrl(pathToSign).then((url) => {
+              if (url) {
+                setMediaUrls((prev) => ({ ...prev, [pathToSign]: url }));
               }
             });
           }
           if (msg.sender_id !== user.id) {
-            // Receiving a live message proves the partner is online right now!
             markPartnerAlive(msg.sender_name, false, false);
-            if (!isChatOpen) setUnreadChat((c) => c + 1);
+            if (!isChatOpenRef.current) setUnreadChat((c) => c + 1);
+            const prefs = notifPrefsRef.current;
             const isQ = msg.kind === 'question';
-            const shouldNotify = isQ ? notifPrefs.deenQuestions : notifPrefs.chatMessages;
+            const shouldNotify = isQ ? prefs.deenQuestions : prefs.chatMessages;
             if (shouldNotify) {
               const rawPreview =
                 msg.kind === 'photo'
@@ -503,10 +575,10 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
                   : msg.kind === 'sticker'
                   ? `Sent a sticker: ${msg.body}`
                   : msg.body;
-              const preview = notifPrefs.showPreview ? rawPreview : 'Open to view';
+              const preview = prefs.showPreview ? rawPreview : 'Open to view';
               const title = isQ ? `New question from ${msg.sender_name}` : `${msg.sender_name}`;
               showToast(title, preview);
-              if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
+              if (prefs.soundEnabled) playGentleAlarmChime(prefs.soundTone);
               sendBrowserNotification(title, preview, `chat-${msg.id}`);
             }
           }
@@ -538,21 +610,30 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
           setSharedQuotes((prev) => (prev.some((x) => x.id === q.id) ? prev : [q, ...prev]));
           if (q.author_id !== user.id) {
             setUnreadQuotes((c) => c + 1);
-            if (notifPrefs.newQuotes) {
-              const body = notifPrefs.showPreview ? q.text : 'Tap to read';
+            const prefs = notifPrefsRef.current;
+            if (prefs.newQuotes) {
+              const body = prefs.showPreview ? q.text : 'Tap to read';
               showToast(`New quote from ${q.author_name}`, body);
-              if (notifPrefs.soundEnabled) playGentleAlarmChime(notifPrefs.soundTone);
+              if (prefs.soundEnabled) playGentleAlarmChime(prefs.soundTone);
               sendBrowserNotification(`New quote from ${q.author_name}`, body, `quote-${q.id}`);
             }
           }
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          void loadAll();
+        }
+      });
 
     return () => {
+      if (typingIdleTimerRef.current !== null) {
+        window.clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
       void client.removeChannel(channel);
     };
-  }, [demoMode, isChatOpen, markPartnerAlive, notifPrefs, showToast, user]);
+  }, [demoMode, loadAll, markPartnerAlive, showToast, user]);
 
   const persistDemo = (nextMsgs: ChatMessage[], nextQuotes: SharedQuote[]) => {
     if (!demoMode) return;
@@ -884,6 +965,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     dismissToast,
     uploading,
     uploadProgress,
+    syncing,
     totalStorageBytes,
     partnerStatus,
     setTyping,

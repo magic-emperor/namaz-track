@@ -21,6 +21,7 @@ import {
   type PlanCategory,
   type PrayerSchedule,
   type SadqahSummary,
+  type SharedDailyNote,
   type StreakStats,
   type UserSettings,
 } from '../types';
@@ -33,6 +34,8 @@ import {
 } from '../lib/deenContent';
 import { PrayerCompletionModal } from './PrayerCompletionModal';
 import { CycleCard } from './CycleCard';
+import { NaflPrayersCard } from './NaflPrayersCard';
+import { SharedDailyNoteCard } from './SharedDailyNoteCard';
 import {
   currentHHMM,
   fetchPrayerTimesByCity,
@@ -48,6 +51,11 @@ import { TimePicker12h } from './TimePicker12h';
 interface TodayViewProps {
   today: string;
   userKey?: string;
+  currentUserId?: string;
+  partnerNickname?: string | null;
+  sharedNotes?: SharedDailyNote[];
+  onSaveSharedNote?: (day: string, body: string) => Promise<string | null>;
+  onDeleteSharedNote?: (id: string) => Promise<void>;
   selectedDay: string;
   entries: EntriesMap;
   settings: UserSettings;
@@ -93,6 +101,11 @@ const PLAN_CATEGORY_LABEL: Record<PlanCategory, string> = {
 export const TodayView: React.FC<TodayViewProps> = ({
   today,
   userKey = 'default',
+  currentUserId,
+  partnerNickname,
+  sharedNotes = [],
+  onSaveSharedNote,
+  onDeleteSharedNote,
   selectedDay,
   entries,
   settings,
@@ -206,6 +219,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const totalDonePlans = dayPlans.filter((p) => p.completed).length;
 
   const togglePrayer = (index: number) => {
+    if ('vibrate' in navigator) navigator.vibrate(10);
     const prevDone = (entry.p ?? [0, 0, 0, 0, 0]).reduce((s, v) => s + (v ? 1 : 0), 0);
     const willBeDone = !entry.p?.[index];
 
@@ -232,8 +246,19 @@ export const TodayView: React.FC<TodayViewProps> = ({
   };
 
   const setTahajjud = (value: boolean) => {
+    if ('vibrate' in navigator) navigator.vibrate(10);
     onUpdateEntry(selectedDay, (draft) => {
       draft.t = draft.t === value ? null : value;
+    });
+  };
+
+  const toggleNafl = (id: string) => {
+    if ('vibrate' in navigator) navigator.vibrate(10);
+    onUpdateEntry(selectedDay, (draft) => {
+      const next = { ...(draft.nafl ?? {}) };
+      if (next[id]) delete next[id];
+      else next[id] = true;
+      draft.nafl = next;
     });
   };
 
@@ -422,8 +447,40 @@ export const TodayView: React.FC<TodayViewProps> = ({
         <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">{dailyNote.source}</p>
       </section>
 
-      {/* Signature Day Arc Hero — hides once all 5 are completed until 4:00 AM, replaced by the Alhamdulillah card */}
-      {isChecklistHiddenUntil4AM ? (
+      {/* Shared Daily Note (from one person to another, live on Home) */}
+      {onSaveSharedNote && onDeleteSharedNote && (
+        <SharedDailyNoteCard
+          selectedDay={selectedDay}
+          isSelectedToday={isSelectedToday}
+          currentUserId={currentUserId}
+          partnerNickname={partnerNickname}
+          notes={sharedNotes}
+          onSaveNote={onSaveSharedNote}
+          onDeleteNote={onDeleteSharedNote}
+        />
+      )}
+
+      {/* Signature Day Arc Hero — hidden completely during Excused/Period days OR after 5/5 done until 4 AM */}
+      {entry.x ? (
+        <section
+          className="card overflow-hidden p-5"
+          style={{
+            background:
+              'linear-gradient(145deg, var(--accent-soft) 0%, var(--surface) 65%, var(--gold-soft) 100%)',
+          }}
+        >
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--gold)]">
+            Excused day · Period / exempt
+          </div>
+          <h2 className="mt-1 font-display text-[22px] leading-snug text-[var(--text)]">
+            Rest with ease today
+          </h2>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-muted)]">
+            The 5 mandatory prayers are hidden while excused. Your streak stays safe, Sadqah
+            stays ₹0, and Allah always welcomes your dhikr, dua, and Quran reflection.
+          </p>
+        </section>
+      ) : isChecklistHiddenUntil4AM ? (
         <section
           className="card overflow-hidden border-[var(--gold)] p-5"
           style={{
@@ -675,8 +732,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
         </button>
       </section>
 
-      {/* Prayer Checklist Card — hidden completely until 4:00 AM once all 5 are done (link is on the Alhamdulillah card) */}
-      {!isChecklistHiddenUntil4AM && (
+      {/* Prayer Checklist Card — hidden completely during Excused/Period days AND until 4:00 AM once all 5 are done */}
+      {!entry.x && !isChecklistHiddenUntil4AM && (
         <section className="card divide-y divide-[var(--border)] overflow-hidden">
           {isSelectedToday && allFiveDone && showCompletedList && (
             <div className="flex items-center justify-between bg-[var(--bg)] px-4 py-2 text-[12px] text-[var(--text-muted)]">
@@ -757,58 +814,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
       </section>
       )}
 
-      {/* Deep Forest Night Card: Tahajjud */}
-      <section className="night-card p-4">
-        <h2 className="font-display text-[20px] leading-snug" style={{ color: 'var(--night-text)' }}>
-          Tahajjud
-        </h2>
-        <p className="mt-0.5 text-[13px]" style={{ color: 'var(--night-muted)' }}>
-          Your own goal, apart from the five prayers.
-        </p>
-
-        <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => setTahajjud(true)}
-            className="min-h-[48px] rounded-[14px] border font-semibold text-[15px] transition-colors"
-            style={
-              entry.t === true
-                ? {
-                    backgroundColor: 'var(--night-active-bg)',
-                    borderColor: 'var(--night-active-bg)',
-                    color: 'var(--night-active-text)',
-                  }
-                : {
-                    backgroundColor: 'transparent',
-                    borderColor: 'var(--night-border)',
-                    color: 'var(--night-text)',
-                  }
-            }
-          >
-            I prayed it
-          </button>
-          <button
-            type="button"
-            onClick={() => setTahajjud(false)}
-            className="min-h-[48px] rounded-[14px] border font-semibold text-[15px] transition-colors"
-            style={
-              entry.t === false
-                ? {
-                    backgroundColor: 'var(--night-active-bg)',
-                    borderColor: 'var(--night-active-bg)',
-                    color: 'var(--night-active-text)',
-                  }
-                : {
-                    backgroundColor: 'transparent',
-                    borderColor: 'var(--night-border)',
-                    color: 'var(--night-text)',
-                  }
-            }
-          >
-            Not last night
-          </button>
-        </div>
-      </section>
+      {/* Deep Forest Night Card: Tahajjud & Authentic Sunnah / Nafl Prayers */}
+      <NaflPrayersCard
+        entry={entry}
+        onSetTahajjud={setTahajjud}
+        onToggleNafl={toggleNafl}
+      />
 
       {/* Our Favorite Duas — Faizan & Mehnaz */}
       <section
