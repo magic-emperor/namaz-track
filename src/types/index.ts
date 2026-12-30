@@ -30,6 +30,8 @@ export interface DayEntry {
   x?: boolean;
   /** Tahajjud for the night leading into this morning: true = prayed, false = missed, null/undefined = unset */
   t?: boolean | null;
+  /** Voluntary (Sunnah / Nafl) prayers completed this day */
+  nafl?: Record<string, boolean>;
   /** Reflection: grateful for */
   grateful?: string;
   /** Reflection: a dua I am making */
@@ -154,6 +156,16 @@ export interface ActivityNotification {
   title: string;
   body: string;
   created_at: string;
+}
+
+export interface SharedDailyNote {
+  id: string;
+  day: string;
+  author_id?: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export type DeenSubTab = 'quran' | 'quotes' | 'discuss';

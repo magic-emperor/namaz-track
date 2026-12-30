@@ -70,6 +70,8 @@ export function usePushSubscription(user: User | null, demoMode: boolean) {
       tag?: string;
       url?: string;
       icon?: string;
+      image?: string;
+      actions?: Array<{ action: string; title: string }>;
     }) => {
       if (demoMode || !user || !supabase) return;
       try {

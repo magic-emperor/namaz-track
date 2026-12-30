@@ -50,6 +50,8 @@ Deno.serve(async (req: Request) => {
       tag?: string;
       url?: string;
       icon?: string;
+      image?: string;
+      actions?: Array<{ action: string; title: string }>;
       target?: "partner" | "self";
     };
 
@@ -73,6 +75,8 @@ Deno.serve(async (req: Request) => {
       tag: body.tag ?? "journey-push",
       url: body.url ?? "/",
       icon: body.icon ?? "/pwa-192x192.png",
+      ...(body.image ? { image: body.image } : {}),
+      ...(Array.isArray(body.actions) && body.actions.length > 0 ? { actions: body.actions } : {}),
     });
 
     let sent = 0;

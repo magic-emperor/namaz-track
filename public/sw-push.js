@@ -18,17 +18,25 @@ self.addEventListener('push', (event) => {
     badge: '/notif-badge.png',
     tag: data.tag || 'journey-push',
     renotify: true,
-    vibrate: [180, 90, 180],
+    vibrate: [160, 70, 160],
     timestamp: Date.now(),
     data: { url: data.url || '/' },
   };
+
+  if (data.image && typeof data.image === 'string') {
+    options.image = data.image;
+  }
+  if (Array.isArray(data.actions) && data.actions.length > 0) {
+    options.actions = data.actions.slice(0, 2);
+  }
 
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const baseUrl = (event.notification.data && event.notification.data.url) || '/';
+  const targetUrl = event.action === 'open_chat' ? '/?tab=chat' : baseUrl;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   Check,
   CheckCheck,
   ChevronLeft,
@@ -8,6 +9,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Mic,
+  Palette,
   Paperclip,
   Plus,
   Reply,
@@ -22,6 +24,16 @@ import {
 } from 'lucide-react';
 import type { ChatKind, ChatMessage } from '../types';
 import { formatBytes } from '../lib/media';
+import { downloadFileToDevice } from '../lib/download';
+import {
+  CHAT_WALLPAPERS,
+  loadCustomWallpaperUrl,
+  loadWallpaperPrefs,
+  saveCustomWallpaper,
+  saveWallpaperPrefs,
+  type ChatWallpaperPrefs,
+  type WallpaperId,
+} from '../lib/chatWallpapers';
 import {
   ALL_STICKERS,
   EMOJI_CATEGORIES,
@@ -31,6 +43,7 @@ import {
 } from '../lib/emojiCatalog';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import { RelayVideoCard } from './RelayVideoCard';
+import { ChatWallpaperModal } from './ChatWallpaperModal';
 import { ConfirmModal } from './ConfirmModal';
 
 interface ChatViewProps {
@@ -46,6 +59,7 @@ interface ChatViewProps {
   mediaUrls: Record<string, string>;
   uploading: boolean;
   uploadProgress?: number | null;
+  syncing?: boolean;
   partnerStatus: { online: boolean; name: string; typing: boolean; recording: boolean };
   onTypingChange: (isTyping: boolean) => void;
   onRecordingChange: (isRecording: boolean) => void;
@@ -77,6 +91,38 @@ function formatMsgTime(iso: string): string {
   }
 }
 
+const DRAFT_STORAGE_KEY = 'journey-chat-draft-v1';
+
+function formatDayPill(iso: string): string {
+  try {
+    const d = new Date(iso);
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    const yestKey = `${yest.getFullYear()}-${yest.getMonth()}-${yest.getDate()}`;
+    const dKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    if (dKey === todayKey) return 'Today';
+    if (dKey === yestKey) return 'Yesterday';
+    return d.toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function getDayKey(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  } catch {
+    return '';
+  }
+}
+
 function previewSnippet(msg: ChatMessage): string {
   if (msg.body) return msg.body;
   if (msg.kind === 'photo') return 'Photo';
@@ -98,6 +144,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   mediaUrls,
   uploading,
   uploadProgress = null,
+  syncing = false,
   partnerStatus,
   onTypingChange,
   onRecordingChange,
@@ -108,9 +155,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onDeleteMessage,
 }) => {
   const [filter, setFilter] = useState<'all' | 'questions' | 'media'>('all');
-  const [text, setText] = useState('');
+  const [text, setText] = useState<string>(() => {
+    try {
+      return localStorage.getItem(DRAFT_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [isQuestionMode, setIsQuestionMode] = useState(false);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showWallpaperModal, setShowWallpaperModal] = useState(false);
+  const [wallpaperPrefs, setWallpaperPrefs] = useState<ChatWallpaperPrefs>(() =>
+    loadWallpaperPrefs()
+  );
+  const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(null);
+  const [showJumpBottom, setShowJumpBottom] = useState(false);
+  const [savingNotice, setSavingNotice] = useState<string | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [pickerTab, setPickerTab] = useState<'emoji' | 'sticker'>('emoji');
   const [emojiCategory, setEmojiCategory] = useState<string>('smileys');
@@ -141,10 +201,65 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const attachMenuRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const emojiScrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef<boolean>(true);
+  const lastTapRef = useRef<{ id: string; at: number }>({ id: '', at: 0 });
+
+  // Persist half-typed draft across tab switches / Back presses
+  useEffect(() => {
+    try {
+      if (text) localStorage.setItem(DRAFT_STORAGE_KEY, text);
+      else localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+  }, [text]);
+
+  // Auto-grow composer textarea smoothly up to ~4 lines (96px), just like WhatsApp
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+  }, [text]);
+
+  // Load any custom local wallpaper stored in IndexedDB (0 MB server storage)
+  useEffect(() => {
+    let active = true;
+    let urlToRevoke: string | null = null;
+    void loadCustomWallpaperUrl().then((u) => {
+      if (!active || !u) return;
+      urlToRevoke = u;
+      setCustomWallpaperUrl(u);
+    });
+    return () => {
+      active = false;
+      if (urlToRevoke) URL.revokeObjectURL(urlToRevoke);
+    };
+  }, []);
+
+  const updateWallpaperPrefs = (next: ChatWallpaperPrefs) => {
+    setWallpaperPrefs(next);
+    saveWallpaperPrefs(next);
+  };
+
+  const handleSaveCrossOriginPhoto = async (url: string, name: string) => {
+    setSavingNotice('Saving…');
+    const res = await downloadFileToDevice(url, name);
+    setSavingNotice(res.ok ? 'Saved to Downloads' : 'Opened photo');
+    window.setTimeout(() => setSavingNotice(null), 2200);
+  };
+
+  const activeWallpaperBg = useMemo(() => {
+    if (wallpaperPrefs.id === 'custom' && customWallpaperUrl) {
+      return `url("${customWallpaperUrl}") center / cover no-repeat`;
+    }
+    const found = CHAT_WALLPAPERS.find((w) => w.id === wallpaperPrefs.id);
+    return found ? found.backgroundCss : 'var(--bg)';
+  }, [customWallpaperUrl, wallpaperPrefs.id]);
 
   const messageById = useMemo(() => {
     const map = new Map<string, ChatMessage>();
@@ -175,6 +290,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const onScroll = () => {
       const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
       stickToBottomRef.current = dist < 160;
+      setShowJumpBottom(dist > 260);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
 
@@ -352,6 +468,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onCancel={() => setDeleteTarget(null)}
       />
 
+      {/* Chat Wallpaper Picker Modal */}
+      <ChatWallpaperModal
+        open={showWallpaperModal}
+        prefs={wallpaperPrefs}
+        customUrl={customWallpaperUrl}
+        onSelect={(id: WallpaperId) => updateWallpaperPrefs({ ...wallpaperPrefs, id })}
+        onChangeDim={(dim) => updateWallpaperPrefs({ ...wallpaperPrefs, dim })}
+        onUploadCustom={async (file) => {
+          const url = await saveCustomWallpaper(file);
+          if (url) {
+            setCustomWallpaperUrl(url);
+            updateWallpaperPrefs({ ...wallpaperPrefs, id: 'custom' });
+          }
+        }}
+        onClearCustom={() => {
+          setCustomWallpaperUrl(null);
+          updateWallpaperPrefs({ ...wallpaperPrefs, id: 'default' });
+        }}
+        onClose={() => setShowWallpaperModal(false)}
+      />
+
       {/* Fullscreen Photo Lightbox */}
       {lightboxUrl && (
         <div
@@ -361,15 +498,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-4"
         >
           <div className="mb-3 flex w-full max-w-[430px] items-center justify-end gap-2">
-            <a
-              href={lightboxUrl}
-              download="shared-photo"
-              onClick={(e) => e.stopPropagation()}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleSaveCrossOriginPhoto(lightboxUrl, `journey-photo-${Date.now()}.jpg`);
+              }}
               className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-white/25"
             >
               <Download className="h-4 w-4" />
-              Save
-            </a>
+              {savingNotice || 'Save'}
+            </button>
             <button
               type="button"
               onClick={() => setLightboxUrl(null)}
@@ -454,8 +593,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </div>
               </div>
 
-              {/* Compact filter chips right in the header */}
-              <div className="flex shrink-0 gap-1">
+              {/* Compact filter chips + Wallpaper button right in the header */}
+              <div className="flex shrink-0 items-center gap-1">
                 {(
                   [
                     { id: 'all', label: 'All' },
@@ -469,7 +608,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       key={f.id}
                       type="button"
                       onClick={() => setFilter(f.id)}
-                      className="rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition"
+                      className="rounded-full border px-2 py-1 text-[11px] font-semibold transition"
                       style={
                         active
                           ? {
@@ -488,17 +627,43 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={() => setShowWallpaperModal(true)}
+                  title="Chat wallpaper"
+                  aria-label="Change chat wallpaper"
+                  className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--text-muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  <Palette className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
+            {syncing && (
+              <div className="mt-1 flex items-center justify-center gap-1.5 text-[10.5px] font-semibold text-[var(--text-muted)]">
+                <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />
+                <span>Syncing latest messages…</span>
+              </div>
+            )}
           </div>
         );
       })()}
 
-      {/* Single Inner Scrollable Messages List (ZERO outer scroll!) */}
+      {/* Single Inner Scrollable Messages List with Wallpaper + Floating ↓ Button */}
       <div
-        ref={listRef}
-        className="flex-1 min-h-0 space-y-2.5 overflow-x-hidden overflow-y-auto px-3.5 py-2.5"
+        className="relative flex-1 min-h-0 overflow-hidden"
+        style={{ background: activeWallpaperBg }}
       >
+        {wallpaperPrefs.id !== 'default' && wallpaperPrefs.dim > 0 && (
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{ backgroundColor: `rgba(0, 0, 0, ${wallpaperPrefs.dim})` }}
+            aria-hidden="true"
+          />
+        )}
+        <div
+          ref={listRef}
+          className="relative z-10 h-full space-y-2.5 overflow-x-hidden overflow-y-auto px-3.5 py-2.5"
+        >
         {hasMoreOlder && filter === 'all' && (
           <div className="flex justify-center pb-1">
             <button
@@ -520,23 +685,43 @@ export const ChatView: React.FC<ChatViewProps> = ({
               : 'No messages yet. Say Assalamu Alaikum, ask a question, or send a voice note.'}
           </div>
         ) : (
-          visibleMessages.map((msg) => {
+          visibleMessages.map((msg, msgIdx) => {
             const isMine =
               (currentUserId && msg.sender_id === currentUserId) ||
               (!msg.sender_id && msg.sender_name === currentSenderName);
             const url = msg.media_path ? mediaUrls[msg.media_path] : undefined;
             const repliedMsg = msg.reply_to_id ? messageById.get(msg.reply_to_id) : undefined;
             const offset = swipingId === msg.id ? swipeOffset : 0;
+            const prevMsg = msgIdx > 0 ? visibleMessages[msgIdx - 1] : null;
+            const showDateSep =
+              !prevMsg || getDayKey(prevMsg.created_at) !== getDayKey(msg.created_at);
 
             return (
-              <div
-                key={msg.id}
-                id={`msg-${msg.id}`}
-                onTouchStart={(e) => handleTouchStart(msg.id, e)}
-                onTouchMove={handleTouchMove}
-                onTouchEnd={() => handleTouchEnd(msg)}
-                className={`relative flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-              >
+              <React.Fragment key={msg.id}>
+                {showDateSep && (
+                  <div className="flex justify-center py-1">
+                    <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-3 py-0.5 text-[10.5px] font-semibold text-[var(--text-muted)] shadow-sm backdrop-blur-sm">
+                      {formatDayPill(msg.created_at)}
+                    </span>
+                  </div>
+                )}
+                <div
+                  id={`msg-${msg.id}`}
+                  onTouchStart={(e) => handleTouchStart(msg.id, e)}
+                  onTouchMove={handleTouchMove}
+                  onTouchEnd={() => handleTouchEnd(msg)}
+                  onDoubleClick={() => void onToggleReaction(msg, '❤️')}
+                  onClick={() => {
+                    const now = Date.now();
+                    if (lastTapRef.current.id === msg.id && now - lastTapRef.current.at < 280) {
+                      void onToggleReaction(msg, '❤️');
+                      lastTapRef.current = { id: '', at: 0 };
+                    } else {
+                      lastTapRef.current = { id: msg.id, at: now };
+                    }
+                  }}
+                  className={`relative flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                >
                 {/* Swipe reply indicator */}
                 {swipingId === msg.id && offset < -12 && (
                   <div
@@ -662,14 +847,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             <span className="tabular-nums">
                               Photo{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
                             </span>
-                            <a
-                              href={url}
-                              download="shared-photo"
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleSaveCrossOriginPhoto(
+                                  url,
+                                  `journey-photo-${msg.id.slice(0, 8)}.jpg`
+                                );
+                              }}
                               className="inline-flex items-center gap-1 font-semibold hover:underline"
                             >
                               <Download className="h-3 w-3" />
                               Save
-                            </a>
+                            </button>
                           </div>
                         </div>
                       ) : (
@@ -863,11 +1054,35 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     ))}
                 </span>
               </div>
+              </React.Fragment>
             );
           })
         )}
         <div ref={bottomRef} />
+        </div>
+
+        {/* Floating Jump-to-Bottom Button (like WhatsApp) */}
+        {showJumpBottom && (
+          <button
+            type="button"
+            aria-label="Scroll to latest messages"
+            onClick={() => {
+              const el = listRef.current;
+              if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+            }}
+            className="absolute bottom-3 right-3 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-xl transition hover:border-[var(--accent)]"
+          >
+            <ArrowDown className="h-4.5 w-4.5" />
+          </button>
+        )}
       </div>
+
+      {/* Subtle Photo Download Notice */}
+      {savingNotice && !lightboxUrl && (
+        <div className="mx-2.5 mb-1 shrink-0 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-center text-[11.5px] font-semibold text-[var(--accent)]">
+          {savingNotice}
+        </div>
+      )}
 
       {/* Error or Uploading Bar */}
       {error && (
@@ -1052,16 +1267,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       )}
                     </div>
 
-                    {/* Category icon pills */}
+                    {/* Category jump pills (auto-highlight as you scroll, tap to jump) */}
                     {!emojiSearch.trim() && (
                       <div className="flex gap-1 overflow-x-auto pb-0.5">
                         {EMOJI_CATEGORIES.map((cat) => (
                           <button
                             key={cat.id}
                             type="button"
-                            onClick={() => setEmojiCategory(cat.id)}
+                            onClick={() => {
+                              setEmojiCategory(cat.id);
+                              document
+                                .getElementById(`emoji-sec-${cat.id}`)
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
                             title={cat.label}
-                            className="shrink-0 rounded-full border px-2.5 py-1 text-[12px] font-semibold"
+                            className="shrink-0 rounded-full border px-2.5 py-1 text-[12px] font-semibold transition"
                             style={
                               emojiCategory === cat.id
                                 ? {
@@ -1082,42 +1302,88 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </div>
                     )}
 
-                    {/* Emoji grid */}
-                    <div className="grid max-h-[195px] grid-cols-8 gap-0.5 overflow-y-auto pr-0.5">
+                    {/* Continuous Scrollable Emoji Grid (scroll naturally across ALL categories!) */}
+                    <div
+                      ref={emojiScrollRef}
+                      onScroll={(e) => {
+                        if (emojiSearch.trim()) return;
+                        const containerTop = e.currentTarget.getBoundingClientRect().top;
+                        let currentId = EMOJI_CATEGORIES[0].id;
+                        for (const cat of EMOJI_CATEGORIES) {
+                          const sec = document.getElementById(`emoji-sec-${cat.id}`);
+                          if (sec && sec.getBoundingClientRect().top - containerTop <= 36) {
+                            currentId = cat.id;
+                          }
+                        }
+                        if (currentId !== emojiCategory) setEmojiCategory(currentId);
+                      }}
+                      className="max-h-[210px] space-y-2 overflow-y-auto pr-0.5"
+                    >
                       {(() => {
                         const q = emojiSearch.trim().toLowerCase();
-                        const list = q
-                          ? EMOJI_CATEGORIES.flatMap((c) => c.items).filter(
-                              (it) => it.tags.includes(q) || it.char.includes(q)
-                            )
-                          : EMOJI_CATEGORIES.find((c) => c.id === emojiCategory)?.items ?? [];
-
-                        if (list.length === 0) {
+                        if (q) {
+                          const matched = EMOJI_CATEGORIES.flatMap((c) => c.items).filter(
+                            (it) => it.tags.includes(q) || it.char.includes(q)
+                          );
+                          if (matched.length === 0) {
+                            return (
+                              <p className="py-4 text-center text-[12px] text-[var(--text-muted)]">
+                                No emojis match “{emojiSearch}”
+                              </p>
+                            );
+                          }
                           return (
-                            <p className="col-span-8 py-4 text-center text-[12px] text-[var(--text-muted)]">
-                              No emojis match “{emojiSearch}”
-                            </p>
+                            <div className="grid grid-cols-8 gap-0.5">
+                              {matched.map((it, idx) => (
+                                <button
+                                  key={`s-${it.char}-${idx}`}
+                                  type="button"
+                                  onClick={() => {
+                                    if (reactionPickerForMsg) {
+                                      void onToggleReaction(reactionPickerForMsg, it.char);
+                                      setReactionPickerForMsg(null);
+                                      setShowEmojiPicker(false);
+                                    } else {
+                                      setText((prev) => prev + it.char);
+                                      inputRef.current?.focus();
+                                    }
+                                  }}
+                                  className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
+                                >
+                                  {it.char}
+                                </button>
+                              ))}
+                            </div>
                           );
                         }
 
-                        return list.map((it, idx) => (
-                          <button
-                            key={`${it.char}-${idx}`}
-                            type="button"
-                            onClick={() => {
-                              if (reactionPickerForMsg) {
-                                void onToggleReaction(reactionPickerForMsg, it.char);
-                                setReactionPickerForMsg(null);
-                                setShowEmojiPicker(false);
-                              } else {
-                                setText((prev) => prev + it.char);
-                                inputRef.current?.focus();
-                              }
-                            }}
-                            className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
-                          >
-                            {it.char}
-                          </button>
+                        return EMOJI_CATEGORIES.map((cat) => (
+                          <div key={cat.id} id={`emoji-sec-${cat.id}`} className="scroll-mt-1">
+                            <div className="sticky top-0 z-10 mb-1 bg-[var(--bg)]/95 px-1 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] backdrop-blur-sm">
+                              {cat.icon} {cat.label}
+                            </div>
+                            <div className="grid grid-cols-8 gap-0.5">
+                              {cat.items.map((it, idx) => (
+                                <button
+                                  key={`${cat.id}-${it.char}-${idx}`}
+                                  type="button"
+                                  onClick={() => {
+                                    if (reactionPickerForMsg) {
+                                      void onToggleReaction(reactionPickerForMsg, it.char);
+                                      setReactionPickerForMsg(null);
+                                      setShowEmojiPicker(false);
+                                    } else {
+                                      setText((prev) => prev + it.char);
+                                      inputRef.current?.focus();
+                                    }
+                                  }}
+                                  className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
+                                >
+                                  {it.char}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         ));
                       })()}
                     </div>
@@ -1213,10 +1479,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
-            {/* Single Sleek WhatsApp-style Input Pill + Mic/Send Circle */}
-            <div className="flex items-center gap-1.5">
+            {/* Single Sleek WhatsApp-style Auto-Growing Textarea Pill + Mic/Send Circle */}
+            <div className="flex items-end gap-1.5">
               <div
-                className="relative flex min-h-[44px] flex-1 items-center rounded-full border bg-[var(--bg)] pl-1 pr-1 transition-colors"
+                className="relative flex min-h-[44px] flex-1 items-end rounded-[24px] border bg-[var(--bg)] pl-1 pr-1 py-0.5 transition-colors"
                 style={{
                   borderColor: isQuestionMode ? 'var(--gold)' : 'var(--border)',
                 }}
@@ -1230,7 +1496,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   }}
                   title="Emojis & stickers"
                   aria-label="Emojis and stickers"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition"
+                  className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition"
                   style={
                     showEmojiPicker
                       ? { backgroundColor: 'var(--gold-soft)', color: 'var(--gold)' }
@@ -1240,13 +1506,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <Smile className="h-[19px] w-[19px]" />
                 </button>
 
-                <input
+                <textarea
                   ref={inputRef}
+                  rows={1}
                   value={text}
                   onChange={(e) => {
                     const val = e.target.value;
                     setText(val);
                     onTypingChange(val.trim().length > 0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.shiftKey &&
+                      typeof window !== 'undefined' &&
+                      window.innerWidth >= 640
+                    ) {
+                      e.preventDefault();
+                      if (text.trim() && !uploading) {
+                        void handleSend(e as unknown as React.FormEvent);
+                      }
+                    }
                   }}
                   onFocus={() => {
                     setShowAttachMenu(false);
@@ -1267,7 +1547,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       ? 'Ask a Deen question…'
                       : 'Message'
                   }
-                  className="min-w-0 flex-1 bg-transparent px-1.5 py-2 text-[15px] text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                  className="max-h-[96px] min-h-[38px] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1.5 py-2 text-[15px] leading-snug text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
                 />
 
                 <button
@@ -1275,7 +1555,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   onClick={() => setIsQuestionMode((v) => !v)}
                   title="Ask a Deen Question"
                   aria-label="Toggle Deen question mode"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition"
+                  className="mb-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition"
                   style={
                     isQuestionMode
                       ? { backgroundColor: 'var(--gold-soft)', color: 'var(--gold)' }
@@ -1285,7 +1565,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <HelpCircle className="h-[18px] w-[18px]" />
                 </button>
 
-                <div ref={attachMenuRef} className="relative">
+                <div ref={attachMenuRef} className="relative mb-1">
                   <button
                     type="button"
                     disabled={uploading}

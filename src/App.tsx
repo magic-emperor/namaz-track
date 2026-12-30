@@ -10,6 +10,7 @@ import { useChat } from './hooks/useChat';
 import { useDuas } from './hooks/useDuas';
 import { usePushSubscription } from './hooks/usePushSubscription';
 import { useUserProfiles } from './hooks/useUserProfiles';
+import { useSharedDailyNotes } from './hooks/useSharedDailyNotes';
 import { useQuranProgress } from './hooks/useQuranProgress';
 import { useQuranAudio } from './hooks/useQuranAudio';
 import { NOTIF_ACCENT_HEX, useNotificationPrefs } from './hooks/useNotificationPrefs';
@@ -136,6 +137,7 @@ export const App: React.FC = () => {
   const notif = useNotificationPrefs();
   const push = usePushSubscription(auth.user, auth.demoMode);
   const profiles = useUserProfiles(auth.user, displayName, auth.demoMode);
+  const sharedDailyNotes = useSharedDailyNotes(auth.user, senderName, auth.demoMode);
   const tracker = useTracker({ user: auth.user, demoMode: auth.demoMode });
   const partnerNickname = tracker.settings.partner_name ?? null;
   const deen = useDeen({ user: auth.user, displayName, demoMode: auth.demoMode });
@@ -686,6 +688,26 @@ export const App: React.FC = () => {
             <TodayView
               today={tracker.today}
               userKey={auth.user?.id ?? 'demo'}
+              currentUserId={auth.user?.id}
+              partnerNickname={partnerNickname}
+              sharedNotes={sharedDailyNotes.notes}
+              onSaveSharedNote={async (day, body) => {
+                const err = await sharedDailyNotes.saveNote(day, body);
+                if (!err) {
+                  void push.sendPushToPartner({
+                    title: `Daily note from ${senderName}`,
+                    body: body.trim().slice(0, 140),
+                    tag: 'journey-daily-note',
+                    url: '/?tab=today',
+                    icon:
+                      profiles.myAvatarUrl && profiles.myAvatarUrl.startsWith('https://')
+                        ? profiles.myAvatarUrl
+                        : undefined,
+                  });
+                }
+                return err;
+              }}
+              onDeleteSharedNote={sharedDailyNotes.deleteNote}
               selectedDay={tracker.selectedDay}
               entries={tracker.entries}
               settings={tracker.settings}
@@ -748,6 +770,7 @@ export const App: React.FC = () => {
               mediaUrls={chat.mediaUrls}
               uploading={chat.uploading}
               uploadProgress={chat.uploadProgress}
+              syncing={chat.syncing}
               partnerStatus={chat.partnerStatus}
               onTypingChange={chat.setTyping}
               onRecordingChange={chat.setRecordingStatus}
@@ -764,6 +787,11 @@ export const App: React.FC = () => {
                     body: preview,
                     tag: 'journey-chat',
                     url: '/?tab=chat',
+                    actions: [{ action: 'open_chat', title: 'Open Chat' }],
+                    icon:
+                      profiles.myAvatarUrl && profiles.myAvatarUrl.startsWith('https://')
+                        ? profiles.myAvatarUrl
+                        : undefined,
                   });
                 }
                 return err;
@@ -782,6 +810,10 @@ export const App: React.FC = () => {
                     body: caption?.trim() ? `${label}: ${caption.trim()}` : label,
                     tag: 'journey-chat',
                     url: '/?tab=chat',
+                    icon:
+                      profiles.myAvatarUrl && profiles.myAvatarUrl.startsWith('https://')
+                        ? profiles.myAvatarUrl
+                        : undefined,
                   });
                 }
                 return err;
