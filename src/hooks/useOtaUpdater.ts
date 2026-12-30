@@ -5,13 +5,14 @@ import { isNativeAndroid } from '../lib/nativeBridge';
 const OTA_MANIFEST_URL = 'https://namaz-quran-sadqa.vercel.app/ota/version.json';
 const OTA_BUILD_KEY = 'journey-ota-build-v1';
 const OTA_VERSION_KEY = 'journey-ota-version-v1';
-export const BASE_OTA_BUILD = 4;
-export const BASE_OTA_VERSION = '1.4.3.3';
+export const BASE_OTA_BUILD = 5;
+export const BASE_OTA_VERSION = '1.4.3.4';
 
 export interface OtaUpdateInfo {
   version: string;
   build: number;
   url: string;
+  checksum?: string;
   notes?: string;
 }
 
@@ -76,6 +77,7 @@ export function useOtaUpdater() {
             version: manifest.version,
             build: remoteBuild,
             url: manifest.url,
+            checksum: manifest.checksum,
             notes: manifest.notes,
           });
           if (manual) {
@@ -127,10 +129,14 @@ export function useOtaUpdater() {
     setHasError(false);
     setStatusMsg(`Downloading v${rawAvailable.version}…`);
     try {
+      if (!rawAvailable.checksum) {
+        throw new Error('Missing bundle checksum in update manifest.');
+      }
       const cacheBustUrl = `${rawAvailable.url}${rawAvailable.url.includes('?') ? '&' : '?'}b=${rawAvailable.build}`;
       const bundle = await CapacitorUpdater.download({
         url: cacheBustUrl,
         version: `${rawAvailable.version}-b${rawAvailable.build}`,
+        checksum: rawAvailable.checksum,
       });
       try {
         localStorage.setItem(OTA_BUILD_KEY, String(rawAvailable.build));

@@ -68,7 +68,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onExportJson,
   onResetDemo,
   onSignOut,
-  otaVersion = '1.4.3.3',
+  otaVersion = '1.4.3.4',
   otaChecking = false,
   otaDownloading = false,
   otaHasError = false,

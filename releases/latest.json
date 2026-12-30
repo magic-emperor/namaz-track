@@ -1,8 +1,8 @@
 {
-  "version": "1.4.3.3",
-  "versionCode": 7,
-  "apkFile": "Journey-v1.4.3.3.apk",
-  "downloadUrl": "https://github.com/magic-emperor/namaz-track/raw/main/releases/Journey-v1.4.3.3.apk",
+  "version": "1.4.3.4",
+  "versionCode": 8,
+  "apkFile": "Journey-v1.4.3.4.apk",
+  "downloadUrl": "https://github.com/magic-emperor/namaz-track/raw/main/releases/Journey-v1.4.3.4.apk",
   "otaManifestUrl": "https://namaz-quran-sadqa.vercel.app/ota/version.json",
-  "notes": "Journey v1.4.3.3 — Fixed OTA bundle zip (POSIX paths), fixed status bar overlap on all top banners & Android 15/16+, auto-update card with Update Now button in Settings, real error reporting, plus all v1.4.3.2 fixes."
+  "notes": "Journey v1.4.3.4 — Added required SHA-256 checksum for @capgo/capacitor-updater v9 live OTA updates (fixes \"Checksum required\" failure permanently!), POSIX zip paths, Android 15/16+ status bar insets, Settings Update Now card & custom native notification sounds."
 }

@@ -11,6 +11,7 @@
  *   node scripts/build-ota.mjs "Optional release note shown in Update banner"
  */
 import { execSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -82,14 +83,18 @@ try {
   fs.rmSync(stageDir, { recursive: true, force: true });
 }
 
+const zipBytes = fs.readFileSync(zipFile);
+const checksum = crypto.createHash('sha256').update(zipBytes).digest('hex');
+
 const nextManifest = {
   version: nextVersion,
   build: nextBuild,
   url: 'https://namaz-quran-sadqa.vercel.app/ota/bundle.zip',
+  checksum,
   notes: note,
 };
 fs.writeFileSync(versionFile, `${JSON.stringify(nextManifest, null, 2)}\n`, 'utf8');
 
-const sizeKb = (fs.statSync(zipFile).size / 1024).toFixed(1);
-console.log(`\nOTA Ready! version=${nextVersion}, build=${nextBuild}, bundle.zip=${sizeKb} KB`);
+const sizeKb = (zipBytes.length / 1024).toFixed(1);
+console.log(`\nOTA Ready! version=${nextVersion}, build=${nextBuild}, bundle.zip=${sizeKb} KB, sha256=${checksum.slice(0, 12)}…`);
 console.log('Push & merge to main -> both phones will see "Update available" automatically!');
