@@ -1,8 +1,8 @@
 {
-  "version": "1.4.3.2",
-  "versionCode": 6,
-  "apkFile": "Journey-v1.4.3.2.apk",
-  "downloadUrl": "https://github.com/magic-emperor/namaz-track/raw/main/releases/Journey-v1.4.3.2.apk",
+  "version": "1.4.3.3",
+  "versionCode": 7,
+  "apkFile": "Journey-v1.4.3.3.apk",
+  "downloadUrl": "https://github.com/magic-emperor/namaz-track/raw/main/releases/Journey-v1.4.3.3.apk",
   "otaManifestUrl": "https://namaz-quran-sadqa.vercel.app/ota/version.json",
-  "notes": "Journey v1.4.3.2 — Email+password-only login (optional name), saved partner nickname everywhere in replies/headers/placeholders, 3 custom native notification sounds (chime/bell/breeze/silent) synced to Android channels & offline prayer alarms, and 0ms memoized chat typing."
+  "notes": "Journey v1.4.3.3 — Fixed OTA bundle zip (POSIX paths), fixed status bar overlap on all top banners & Android 15/16+, auto-update card with Update Now button in Settings, real error reporting, plus all v1.4.3.2 fixes."
 }

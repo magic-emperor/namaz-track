@@ -34,8 +34,12 @@ interface SettingsViewProps {
   onSignOut: () => void;
   otaVersion?: string;
   otaChecking?: boolean;
+  otaDownloading?: boolean;
+  otaHasError?: boolean;
+  otaAvailable?: { version: string; build: number; notes?: string } | null;
   otaStatusMsg?: string | null;
   onCheckForUpdate?: () => void;
+  onApplyUpdate?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -64,10 +68,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onExportJson,
   onResetDemo,
   onSignOut,
-  otaVersion = '1.4.3.0',
+  otaVersion = '1.4.3.3',
   otaChecking = false,
+  otaDownloading = false,
+  otaHasError = false,
+  otaAvailable = null,
   otaStatusMsg = null,
   onCheckForUpdate,
+  onApplyUpdate,
 }) => {
   const [rateDraft, setRateDraft] = useState<string>(String(settings.sadqah_rate));
   const [nameDraft, setNameDraft] = useState<string>(displayName ?? '');
@@ -642,23 +650,66 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {demoMode ? 'Exit preview' : 'Sign out of this account'}
         </button>
 
-        <div className="space-y-1.5 pt-1 text-center">
+        <div className="space-y-2.5 pt-1 text-center">
           <p className="text-[11.5px] text-[var(--text-muted)]">
             Journey · Version {otaVersion}
           </p>
-          {onCheckForUpdate && (
-            <button
-              type="button"
-              disabled={otaChecking}
-              onClick={onCheckForUpdate}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[11.5px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)] disabled:opacity-60"
+
+          {otaAvailable ? (
+            <div
+              className="rounded-[16px] border px-3.5 py-3 text-left"
+              style={{
+                background: 'linear-gradient(145deg, rgba(24,38,30,0.92), rgba(15,24,19,0.95))',
+                borderColor: otaHasError ? 'rgba(232,126,114,0.65)' : 'rgba(217,180,95,0.6)',
+              }}
             >
-              <RefreshCw className={`h-3 w-3 ${otaChecking ? 'animate-spin' : ''}`} />
-              {otaChecking ? 'Checking…' : 'Check for updates'}
-            </button>
-          )}
-          {otaStatusMsg && (
-            <p className="text-[11.5px] font-semibold text-[var(--gold)]">{otaStatusMsg}</p>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div
+                    className="text-[11px] font-bold uppercase tracking-wider"
+                    style={{ color: otaHasError ? '#E87E72' : '#D9B45F' }}
+                  >
+                    Update available · v{otaAvailable.version}
+                  </div>
+                  <p className="mt-0.5 text-[12px] leading-snug text-[#EEE9DB]">
+                    {otaStatusMsg || otaAvailable.notes || 'Install latest fixes without losing any data.'}
+                  </p>
+                </div>
+                {onApplyUpdate && (
+                  <button
+                    type="button"
+                    disabled={otaDownloading}
+                    onClick={onApplyUpdate}
+                    className="shrink-0 rounded-full px-4 py-2 text-[12px] font-bold text-[#0F1612] transition disabled:opacity-60"
+                    style={{ backgroundColor: '#D9B45F' }}
+                  >
+                    {otaDownloading ? 'Updating…' : otaHasError ? 'Retry update' : 'Update now'}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
+              {onCheckForUpdate && (
+                <button
+                  type="button"
+                  disabled={otaChecking}
+                  onClick={onCheckForUpdate}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[11.5px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)] disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3 w-3 ${otaChecking ? 'animate-spin' : ''}`} />
+                  {otaChecking ? 'Checking…' : 'Check for updates'}
+                </button>
+              )}
+              {otaStatusMsg && (
+                <p
+                  className="text-[11.5px] font-semibold"
+                  style={{ color: otaHasError ? 'var(--danger)' : 'var(--gold)' }}
+                >
+                  {otaStatusMsg}
+                </p>
+              )}
+            </>
           )}
         </div>
       </section>

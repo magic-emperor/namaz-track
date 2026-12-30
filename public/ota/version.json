@@ -1,6 +1,6 @@
 {
-  "version": "1.4.3.2",
-  "build": 3,
+  "version": "1.4.3.3",
+  "build": 4,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "notes": "Optional name login, saved partner nickname in replies, custom notification sounds & 0ms typing"
+  "notes": "Fixed OTA zip paths, status bar overlap & Settings Update Now button"
 }
