@@ -25,6 +25,7 @@ Thumbs.db
 # Native Android / APK build artifacts
 release/
 *.apk
+!releases/*.apk
 android/.gradle/
 android/build/
 android/app/build/

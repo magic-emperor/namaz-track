@@ -4,7 +4,9 @@ import { isNativeAndroid } from '../lib/nativeBridge';
 
 const OTA_MANIFEST_URL = 'https://namaz-quran-sadqa.vercel.app/ota/version.json';
 const OTA_BUILD_KEY = 'journey-ota-build-v1';
+const OTA_VERSION_KEY = 'journey-ota-version-v1';
 export const BASE_OTA_BUILD = 1;
+export const BASE_OTA_VERSION = '1.4.3.0';
 
 export interface OtaUpdateInfo {
   version: string;
@@ -22,8 +24,17 @@ function readCurrentBuild(): number {
   }
 }
 
+function readCurrentVersion(): string {
+  try {
+    return localStorage.getItem(OTA_VERSION_KEY) || BASE_OTA_VERSION;
+  } catch {
+    return BASE_OTA_VERSION;
+  }
+}
+
 export function useOtaUpdater() {
   const nativeApp = isNativeAndroid();
+  const [currentVersion, setCurrentVersion] = useState<string>(() => readCurrentVersion());
   const [available, setAvailable] = useState<OtaUpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -110,9 +121,11 @@ export function useOtaUpdater() {
       });
       try {
         localStorage.setItem(OTA_BUILD_KEY, String(available.build));
+        localStorage.setItem(OTA_VERSION_KEY, available.version);
       } catch {
         // Ignore
       }
+      setCurrentVersion(available.version);
       setStatusMsg('Applying update…');
       await CapacitorUpdater.set({ id: bundle.id });
     } catch {
@@ -127,6 +140,7 @@ export function useOtaUpdater() {
 
   return {
     nativeApp,
+    currentVersion,
     available: available && available.build !== dismissedBuild ? available : null,
     checking,
     downloading,

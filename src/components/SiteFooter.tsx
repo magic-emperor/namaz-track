@@ -258,7 +258,7 @@ export function SiteFooter() {
         </div>
 
         <div className={styles.metaRow}>
-          <span className={styles.copyright}>© {year} My Journey to Allah · v1.4.3</span>
+          <span className={styles.copyright}>© {year} My Journey to Allah · v1.4.3.0</span>
           <span className={styles.motto}>Consistency over perfection.</span>
         </div>
       </div>
