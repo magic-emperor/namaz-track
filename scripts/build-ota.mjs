@@ -36,7 +36,7 @@ fs.rmSync(path.join(stageDir, 'ota'), { recursive: true, force: true });
 fs.rmSync(zipFile, { force: true });
 
 execSync(
-  `powershell -NoProfile -Command "Compress-Archive -Path '${stageDir}\\*' -DestinationPath '${zipFile}' -Force"`,
+  `powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${stageDir}', '${zipFile}', [System.IO.Compression.CompressionLevel]::Optimal, $false)"`,
   { stdio: 'inherit' }
 );
 fs.rmSync(stageDir, { recursive: true, force: true });
