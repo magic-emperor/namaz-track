@@ -5,8 +5,8 @@ import { isNativeAndroid } from '../lib/nativeBridge';
 const OTA_MANIFEST_URL = 'https://namaz-quran-sadqa.vercel.app/ota/version.json';
 const OTA_BUILD_KEY = 'journey-ota-build-v1';
 const OTA_VERSION_KEY = 'journey-ota-version-v1';
-export const BASE_OTA_BUILD = 5;
-export const BASE_OTA_VERSION = '1.4.3.4';
+export const BASE_OTA_BUILD = 7;
+export const BASE_OTA_VERSION = '1.4.3.6';
 
 export interface OtaUpdateInfo {
   version: string;
