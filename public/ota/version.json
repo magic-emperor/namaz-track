@@ -1,7 +1,7 @@
 {
-  "version": "1.4.3.4",
-  "build": 5,
+  "version": "1.4.3.5",
+  "build": 6,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "checksum": "afc1001a78d6bcbfe0af8a9bd8f5464195c08a68e8acb088afb5ff2f9f091c55",
-  "notes": "SHA-256 checksum OTA verification, status bar fix & Settings Update Now card"
+  "checksum": "d68cb2643a2a9f23ee8b64581ba5a549358b9a72733c53e097d9409b9a90d179",
+  "notes": "Tight top spacing, keep message selected on + reaction & sleek emoji search"
 }

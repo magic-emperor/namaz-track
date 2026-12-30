@@ -4,6 +4,7 @@
 
 /* Exact Style Rules from "My Journey to Allah app design.pdf" — Light */
 :root {
+  --safe-top: env(safe-area-inset-top, 0px);
   --bg: #F5F1E6;
   --surface: #FFFCF4;
   --text: #1C2A22;
@@ -26,6 +27,7 @@
 
 /* Exact Style Rules from "My Journey to Allah app design.pdf" — Dark */
 .dark {
+  --safe-top: env(safe-area-inset-top, 0px);
   --bg: #0F1612;
   --surface: #18221C;
   --text: #EEE9DB;
@@ -44,6 +46,10 @@
   --night-active-text: #0F1612;
   --danger: #E08A82;
   --danger-soft: rgba(224, 138, 130, 0.14);
+}
+
+html.native-android {
+  --safe-top: 0px;
 }
 
 @layer base {
