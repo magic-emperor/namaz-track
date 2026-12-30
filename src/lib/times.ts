@@ -1,4 +1,9 @@
 import { PRAYERS, type NotifSound, type PrayerName, type PrayerSchedule } from '../types';
+import {
+  isNativeAndroid,
+  requestNativeNotificationPermissions,
+  showNativeStyledNotification,
+} from './nativeBridge';
 
 export const DEFAULT_SCHEDULE: PrayerSchedule = {
   fajr: '05:15',
@@ -270,10 +275,15 @@ export function playGentleAlarmChime(tone: NotifSound = 'chime'): void {
 }
 
 export function canUseBrowserNotifications(): boolean {
+  if (isNativeAndroid()) return true;
   return typeof window !== 'undefined' && 'Notification' in window;
 }
 
 export async function requestNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (isNativeAndroid()) {
+    const granted = await requestNativeNotificationPermissions();
+    return granted ? 'granted' : 'denied';
+  }
   if (!canUseBrowserNotifications()) return 'unsupported';
   try {
     return await Notification.requestPermission();
@@ -288,6 +298,26 @@ export function sendBrowserNotification(
   tag?: string,
   iconUrl?: string
 ): void {
+  // On our Native Android APK, render the custom Forest-Green & Gold RemoteViews banner!
+  if (isNativeAndroid()) {
+    const lower = `${title} ${tag ?? ''}`.toLowerCase();
+    const targetTab = lower.includes('quote')
+      ? 'quotes'
+      : lower.includes('dua')
+      ? 'duas'
+      : lower.includes('chat') || lower.includes('question')
+      ? 'chat'
+      : 'today';
+    void showNativeStyledNotification({
+      title,
+      body,
+      tag: tag || 'journey-alert',
+      targetTab,
+      isOverdue: (tag || '').startsWith('overdue-'),
+    });
+    return;
+  }
+
   if (!canUseBrowserNotifications() || Notification.permission !== 'granted') return;
   const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
     body,

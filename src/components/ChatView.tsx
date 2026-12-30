@@ -343,12 +343,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return messages;
   }, [actorId, filter, messages]);
 
-  // Keep newest messages cleanly visible above the composer whenever messages arrive
+  // Keep newest messages (and typing dots bubble!) cleanly visible above the composer
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-  }, [visibleMessages.length]);
+    if (stickToBottomRef.current) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+  }, [partnerStatus.recording, partnerStatus.typing, visibleMessages.length]);
 
   // WhatsApp-style auto-pin to bottom whenever keyboard opens/closes or list resizes
   useEffect(() => {
@@ -1234,6 +1236,40 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </React.Fragment>
             );
           })
+        )}
+        {/* WhatsApp / Instagram style Partner DP + Animated Typing / Recording Dots Bubble */}
+        {partnerStatus.online && (partnerStatus.typing || partnerStatus.recording) && (
+          <div className="flex items-end gap-2 pt-0.5 pb-1 animate-[fadeIn_160ms_ease-out]">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--border)] bg-[var(--accent-soft)] text-[11px] font-bold text-[var(--accent)] shadow-sm">
+              {partnerAvatarUrl ? (
+                <img
+                  src={partnerAvatarUrl}
+                  alt={partnerNickname?.trim() || partnerStatus.name || 'Partner'}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span>
+                  {(partnerNickname?.trim() || partnerStatus.name || 'P')[0]?.toUpperCase()}
+                </span>
+              )}
+            </div>
+            <div className="inline-flex items-center gap-2 rounded-[18px] rounded-bl-[6px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 shadow-sm">
+              {partnerStatus.recording ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+                  <span className="text-[12px] font-semibold text-red-500">
+                    recording voice note…
+                  </span>
+                </>
+              ) : (
+                <div className="flex items-center gap-1 py-0.5" aria-label="Partner is typing">
+                  <span className="typing-dot h-2 w-2 rounded-full bg-[var(--accent)]" />
+                  <span className="typing-dot h-2 w-2 rounded-full bg-[var(--accent)]" />
+                  <span className="typing-dot h-2 w-2 rounded-full bg-[var(--accent)]" />
+                </div>
+              )}
+            </div>
+          </div>
         )}
         <div ref={bottomRef} />
         </div>

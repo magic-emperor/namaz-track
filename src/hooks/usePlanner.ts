@@ -13,6 +13,7 @@ import {
   type NextPrayerInfo,
 } from '../lib/times';
 import { toLocalISO } from '../lib/dates';
+import { syncNativePrayerAlarms } from '../lib/nativeBridge';
 
 const DEMO_PLANNER_KEY = 'journey-demo-planner-v1';
 const STOPPED_OVERDUE_KEY = 'journey-stopped-overdue-v1';
@@ -148,6 +149,11 @@ export function usePlanner({ user, demoMode, notifPrefs, entries, entriesReady }
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // Sync prayer times to Native Android AlarmManager (rings accurately even offline / app killed!)
+  useEffect(() => {
+    void syncNativePrayerAlarms(schedule, prayerAlarmsEnabled && notifPrefs.prayerTimes);
+  }, [notifPrefs.prayerTimes, prayerAlarmsEnabled, schedule]);
 
   // Live 1-second timer tick + alarm checker
   useEffect(() => {
