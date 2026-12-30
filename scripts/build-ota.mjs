@@ -24,8 +24,10 @@ const prev = fs.existsSync(versionFile)
   ? JSON.parse(fs.readFileSync(versionFile, 'utf8'))
   : { version: '1.4.3', build: 1 };
 const nextBuild = Number(prev.build || 1) + 1;
+const nextPatch = nextBuild - 1;
+const nextVersion = `1.4.3.${nextPatch}`;
 
-console.log(`Building Journey web bundle for OTA build ${nextBuild}...`);
+console.log(`Building Journey web bundle for OTA ${nextVersion} (build ${nextBuild})...`);
 execSync('.\\node_modules\\.bin\\vite.cmd build', { stdio: 'inherit' });
 
 fs.rmSync(stageDir, { recursive: true, force: true });
@@ -40,7 +42,7 @@ execSync(
 fs.rmSync(stageDir, { recursive: true, force: true });
 
 const nextManifest = {
-  version: '1.4.3',
+  version: nextVersion,
   build: nextBuild,
   url: 'https://namaz-quran-sadqa.vercel.app/ota/bundle.zip',
   notes: note,
@@ -48,5 +50,5 @@ const nextManifest = {
 fs.writeFileSync(versionFile, `${JSON.stringify(nextManifest, null, 2)}\n`, 'utf8');
 
 const sizeKb = (fs.statSync(zipFile).size / 1024).toFixed(1);
-console.log(`\nOTA Ready! build=${nextBuild}, bundle.zip=${sizeKb} KB`);
+console.log(`\nOTA Ready! version=${nextVersion}, build=${nextBuild}, bundle.zip=${sizeKb} KB`);
 console.log('Push & merge to main -> both phones will see "Update available" automatically!');

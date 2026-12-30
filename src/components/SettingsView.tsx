@@ -32,6 +32,7 @@ interface SettingsViewProps {
   onExportJson: () => void;
   onResetDemo: () => void;
   onSignOut: () => void;
+  otaVersion?: string;
   otaChecking?: boolean;
   otaStatusMsg?: string | null;
   onCheckForUpdate?: () => void;
@@ -63,6 +64,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onExportJson,
   onResetDemo,
   onSignOut,
+  otaVersion = '1.4.3.0',
   otaChecking = false,
   otaStatusMsg = null,
   onCheckForUpdate,
@@ -642,7 +644,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="space-y-1.5 pt-1 text-center">
           <p className="text-[11.5px] text-[var(--text-muted)]">
-            Journey · Version 1.4.3
+            Journey · Version {otaVersion}
           </p>
           {onCheckForUpdate && (
             <button

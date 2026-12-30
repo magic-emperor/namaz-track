@@ -1022,6 +1022,7 @@ export const App: React.FC = () => {
               onExportJson={tracker.exportJson}
               onResetDemo={tracker.resetDemo}
               onSignOut={() => void handleSignOut()}
+              otaVersion={ota.currentVersion}
               otaChecking={ota.checking}
               otaStatusMsg={ota.statusMsg}
               onCheckForUpdate={() => void ota.checkForUpdate(true)}

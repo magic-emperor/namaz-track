@@ -14,7 +14,7 @@ android {
         applicationId "app.journeytoallah.namaz"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 4
-        versionName "1.4.3"
+        versionName "1.4.3.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

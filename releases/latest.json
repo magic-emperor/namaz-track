@@ -1,0 +1,8 @@
+{
+  "version": "1.4.3.0",
+  "versionCode": 4,
+  "apkFile": "Journey-v1.4.3.0.apk",
+  "downloadUrl": "https://github.com/magic-emperor/namaz-track/raw/feat/chat-perf-wallpaper-nafl-shared-notes/releases/Journey-v1.4.3.0.apk",
+  "otaManifestUrl": "https://namaz-quran-sadqa.vercel.app/ota/version.json",
+  "notes": "Journey v1.4.3.0 — Native Android APK with Forest-Green & Gold notifications, offline AlarmManager prayer alarms, WhatsApp-style voice notes & emoji order, and live in-app OTA updater."
+}

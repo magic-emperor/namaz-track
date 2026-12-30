@@ -1,6 +1,6 @@
 {
-  "version": "1.4.3",
+  "version": "1.4.3.0",
   "build": 1,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "notes": "Journey v1.4.3 with live in-app updates ready."
+  "notes": "Journey v1.4.3.0 with live in-app OTA updates ready."
 }
