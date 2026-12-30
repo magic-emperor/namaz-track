@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'app.journeytoallah.namaz',
-  appName: 'My Journey to Allah',
+  appName: 'Journey',
   webDir: 'dist',
   backgroundColor: '#0F1612',
   android: {

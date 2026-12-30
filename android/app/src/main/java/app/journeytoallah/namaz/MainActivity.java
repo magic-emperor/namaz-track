@@ -2,7 +2,7 @@ package app.journeytoallah.namaz;
 
 import android.content.Intent;
 import android.os.Bundle;
-import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -11,9 +11,25 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(JourneyNativePlugin.class);
         super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
+        // Do NOT enable EdgeToEdge so WebView sits cleanly below the status bar (zero clock overlap!)
         JourneyNotificationHelper.ensureChannel(this);
         handleNotificationTabIntent(getIntent());
+
+        // Intercept Android hardware/gesture Back button so it steps back inside Journey instead of closing immediately!
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    if (getBridge().getWebView().canGoBack()) {
+                        getBridge().getWebView().goBack();
+                        return;
+                    }
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
     }
 
     @Override

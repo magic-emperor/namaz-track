@@ -766,6 +766,7 @@ export const App: React.FC = () => {
               currentUserId={auth.user?.id}
               currentSenderName={senderName}
               partnerNickname={partnerNickname}
+              myAvatarUrl={profiles.myAvatarUrl}
               partnerAvatarUrl={profiles.partnerAvatarUrl}
               messages={chat.messages}
               hasMoreOlder={chat.hasMoreOlder}
