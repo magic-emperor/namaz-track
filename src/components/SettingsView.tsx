@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Camera, Check, Lock, Pencil, Sparkles, Trash2, UserPlus } from 'lucide-react';
+import { ArrowLeft, Camera, Check, Lock, Pencil, RefreshCw, Sparkles, Trash2, UserPlus } from 'lucide-react';
 import type { ThemePreference, UserSettings } from '../types';
 import type { SavedAccount } from '../lib/profiles';
 import { getPresetAvatarDataUri, getPresetAvatarId, PRESET_AVATARS } from '../lib/avatars';
@@ -32,6 +32,9 @@ interface SettingsViewProps {
   onExportJson: () => void;
   onResetDemo: () => void;
   onSignOut: () => void;
+  otaChecking?: boolean;
+  otaStatusMsg?: string | null;
+  onCheckForUpdate?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -60,6 +63,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onExportJson,
   onResetDemo,
   onSignOut,
+  otaChecking = false,
+  otaStatusMsg = null,
+  onCheckForUpdate,
 }) => {
   const [rateDraft, setRateDraft] = useState<string>(String(settings.sadqah_rate));
   const [nameDraft, setNameDraft] = useState<string>(displayName ?? '');
@@ -634,9 +640,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {demoMode ? 'Exit preview' : 'Sign out of this account'}
         </button>
 
-        <p className="pt-1 text-center text-[11.5px] text-[var(--text-muted)]">
-          My Journey to Allah · Version 1.4.3
-        </p>
+        <div className="space-y-1.5 pt-1 text-center">
+          <p className="text-[11.5px] text-[var(--text-muted)]">
+            Journey · Version 1.4.3
+          </p>
+          {onCheckForUpdate && (
+            <button
+              type="button"
+              disabled={otaChecking}
+              onClick={onCheckForUpdate}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[11.5px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3 w-3 ${otaChecking ? 'animate-spin' : ''}`} />
+              {otaChecking ? 'Checking…' : 'Check for updates'}
+            </button>
+          )}
+          {otaStatusMsg && (
+            <p className="text-[11.5px] font-semibold text-[var(--gold)]">{otaStatusMsg}</p>
+          )}
+        </div>
       </section>
     </div>
   );
