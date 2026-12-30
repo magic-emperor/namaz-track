@@ -5,8 +5,8 @@ import { isNativeAndroid } from '../lib/nativeBridge';
 const OTA_MANIFEST_URL = 'https://namaz-quran-sadqa.vercel.app/ota/version.json';
 const OTA_BUILD_KEY = 'journey-ota-build-v1';
 const OTA_VERSION_KEY = 'journey-ota-version-v1';
-export const BASE_OTA_BUILD = 1;
-export const BASE_OTA_VERSION = '1.4.3.0';
+export const BASE_OTA_BUILD = 4;
+export const BASE_OTA_VERSION = '1.4.3.3';
 
 export interface OtaUpdateInfo {
   version: string;
@@ -26,6 +26,10 @@ function readCurrentBuild(): number {
 
 function readCurrentVersion(): string {
   try {
+    const savedBuild = Number(localStorage.getItem(OTA_BUILD_KEY) || 0);
+    if (!Number.isFinite(savedBuild) || savedBuild < BASE_OTA_BUILD) {
+      return BASE_OTA_VERSION;
+    }
     return localStorage.getItem(OTA_VERSION_KEY) || BASE_OTA_VERSION;
   } catch {
     return BASE_OTA_VERSION;
@@ -35,9 +39,10 @@ function readCurrentVersion(): string {
 export function useOtaUpdater() {
   const nativeApp = isNativeAndroid();
   const [currentVersion, setCurrentVersion] = useState<string>(() => readCurrentVersion());
-  const [available, setAvailable] = useState<OtaUpdateInfo | null>(null);
+  const [rawAvailable, setRawAvailable] = useState<OtaUpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [dismissedBuild, setDismissedBuild] = useState<number>(0);
 
@@ -57,34 +62,40 @@ export function useOtaUpdater() {
         return false;
       }
       setChecking(true);
+      setHasError(false);
       if (manual) setStatusMsg('Checking for updates…');
       try {
         const res = await fetch(`${OTA_MANIFEST_URL}?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error('Could not reach update server.');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const manifest = (await res.json()) as Partial<OtaUpdateInfo>;
         const remoteBuild = Number(manifest.build || 0);
         const currentBuild = readCurrentBuild();
 
         if (manifest.url && manifest.version && remoteBuild > currentBuild) {
-          setAvailable({
+          setRawAvailable({
             version: manifest.version,
             build: remoteBuild,
             url: manifest.url,
             notes: manifest.notes,
           });
-          setDismissedBuild(0);
-          if (manual) setStatusMsg(`Update ${manifest.version} available!`);
+          if (manual) {
+            setDismissedBuild(0);
+            setStatusMsg(`Update ${manifest.version} available!`);
+          }
           return true;
         }
+        setRawAvailable(null);
         if (manual) {
           setStatusMsg('You are on the latest version ✓');
           window.setTimeout(() => setStatusMsg(null), 2800);
         }
         return false;
-      } catch {
+      } catch (err) {
         if (manual) {
-          setStatusMsg('Could not check updates right now.');
-          window.setTimeout(() => setStatusMsg(null), 2800);
+          const detail = err instanceof Error ? err.message : 'Network error';
+          setHasError(true);
+          setStatusMsg(`Could not check updates (${detail}).`);
+          window.setTimeout(() => setStatusMsg(null), 3500);
         }
         return false;
       } finally {
@@ -94,10 +105,10 @@ export function useOtaUpdater() {
     [nativeApp]
   );
 
-  // Check quietly on app start and whenever app returns to foreground
+  // Check automatically on app start and whenever app returns to foreground
   useEffect(() => {
     if (!nativeApp) return;
-    const t = window.setTimeout(() => void checkForUpdate(false), 2500);
+    const t = window.setTimeout(() => void checkForUpdate(false), 1800);
     const onVis = () => {
       if (document.visibilityState === 'visible') {
         void checkForUpdate(false);
@@ -111,39 +122,47 @@ export function useOtaUpdater() {
   }, [checkForUpdate, nativeApp]);
 
   const applyUpdate = useCallback(async () => {
-    if (!nativeApp || !available || downloading) return;
+    if (!nativeApp || !rawAvailable || downloading) return;
     setDownloading(true);
-    setStatusMsg(`Downloading ${available.version}…`);
+    setHasError(false);
+    setStatusMsg(`Downloading v${rawAvailable.version}…`);
     try {
+      const cacheBustUrl = `${rawAvailable.url}${rawAvailable.url.includes('?') ? '&' : '?'}b=${rawAvailable.build}`;
       const bundle = await CapacitorUpdater.download({
-        url: available.url,
-        version: `${available.version}-b${available.build}`,
+        url: cacheBustUrl,
+        version: `${rawAvailable.version}-b${rawAvailable.build}`,
       });
       try {
-        localStorage.setItem(OTA_BUILD_KEY, String(available.build));
-        localStorage.setItem(OTA_VERSION_KEY, available.version);
+        localStorage.setItem(OTA_BUILD_KEY, String(rawAvailable.build));
+        localStorage.setItem(OTA_VERSION_KEY, rawAvailable.version);
       } catch {
         // Ignore
       }
-      setCurrentVersion(available.version);
+      setCurrentVersion(rawAvailable.version);
       setStatusMsg('Applying update…');
       await CapacitorUpdater.set({ id: bundle.id });
-    } catch {
-      setStatusMsg('Update download failed. Please retry.');
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err || '');
+      const clean = detail.replace(/\s+/g, ' ').trim().slice(0, 72);
+      setHasError(true);
+      setStatusMsg(clean ? `Update failed: ${clean}` : 'Update download failed. Please retry.');
       setDownloading(false);
     }
-  }, [available, downloading, nativeApp]);
+  }, [downloading, nativeApp, rawAvailable]);
 
   const dismissBanner = useCallback(() => {
-    if (available) setDismissedBuild(available.build);
-  }, [available]);
+    if (rawAvailable) setDismissedBuild(rawAvailable.build);
+  }, [rawAvailable]);
 
   return {
     nativeApp,
     currentVersion,
-    available: available && available.build !== dismissedBuild ? available : null,
+    // Floating top banner respects dismissal; Settings keeps `rawAvailable` visible with its Update button!
+    available: rawAvailable && rawAvailable.build !== dismissedBuild ? rawAvailable : null,
+    rawAvailable,
     checking,
     downloading,
+    hasError,
     statusMsg,
     checkForUpdate,
     applyUpdate,

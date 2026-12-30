@@ -500,15 +500,19 @@ export const App: React.FC = () => {
       {ota.available && (
         <div
           role="status"
-          className="fixed inset-x-4 top-3 z-50 mx-auto max-w-[400px] overflow-hidden rounded-[20px] border shadow-2xl backdrop-blur-md"
+          className="fixed inset-x-4 z-50 mx-auto max-w-[400px] overflow-hidden rounded-[20px] border shadow-2xl backdrop-blur-md"
           style={{
+            top: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)',
             background: 'linear-gradient(145deg, rgba(24,38,30,0.97), rgba(15,24,19,0.99))',
-            borderColor: 'rgba(217,180,95,0.65)',
+            borderColor: ota.hasError ? 'rgba(232,126,114,0.7)' : 'rgba(217,180,95,0.65)',
           }}
         >
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#D9B45F]">
+              <div
+                className="text-[11px] font-bold uppercase tracking-wider"
+                style={{ color: ota.hasError ? '#E87E72' : '#D9B45F' }}
+              >
                 Update available · v{ota.available.version}
               </div>
               <div className="mt-0.5 text-[12.5px] leading-snug text-[#EEE9DB]">
@@ -523,7 +527,7 @@ export const App: React.FC = () => {
                 className="rounded-full px-3.5 py-2 text-[12px] font-bold text-[#0F1612] transition disabled:opacity-60"
                 style={{ backgroundColor: '#D9B45F' }}
               >
-                {ota.downloading ? 'Updating…' : 'Update'}
+                {ota.downloading ? 'Updating…' : ota.hasError ? 'Retry' : 'Update'}
               </button>
               {!ota.downloading && (
                 <button
@@ -546,12 +550,13 @@ export const App: React.FC = () => {
         <div
           role="alertdialog"
           aria-modal="true"
-          className={`fixed inset-x-4 top-4 z-50 mx-auto max-w-[400px] overflow-hidden rounded-[22px] border p-4 shadow-2xl backdrop-blur-md transition-all duration-[650ms] ease-out ${
+          className={`fixed inset-x-4 z-50 mx-auto max-w-[400px] overflow-hidden rounded-[22px] border p-4 shadow-2xl backdrop-blur-md transition-all duration-[650ms] ease-out ${
             planner.alarmClosing
               ? 'pointer-events-none -translate-y-2 opacity-0'
               : 'translate-y-0 opacity-100'
           }`}
           style={{
+            top: 'calc(env(safe-area-inset-top, 0px) + 0.85rem)',
             background: 'linear-gradient(145deg, rgba(28,46,36,0.97), rgba(16,26,20,0.98))',
             borderColor: accentInfo.bg,
           }}
@@ -626,12 +631,13 @@ export const App: React.FC = () => {
       {chat.toast && !planner.activeAlarm && (
         <div
           role="status"
-          className={`fixed inset-x-4 top-3.5 z-40 mx-auto max-w-[400px] overflow-hidden rounded-[20px] border shadow-2xl backdrop-blur-md transition-all duration-[650ms] ease-out ${
+          className={`fixed inset-x-4 z-40 mx-auto max-w-[400px] overflow-hidden rounded-[20px] border shadow-2xl backdrop-blur-md transition-all duration-[650ms] ease-out ${
             chat.toast.closing
               ? 'pointer-events-none -translate-y-2 opacity-0'
               : 'translate-y-0 opacity-100'
           }`}
           style={{
+            top: 'calc(env(safe-area-inset-top, 0px) + 0.8rem)',
             background: 'linear-gradient(145deg, rgba(24,38,30,0.96), rgba(15,24,19,0.98))',
             borderColor: `${accentInfo.bg}66`,
           }}
@@ -1028,8 +1034,12 @@ export const App: React.FC = () => {
               onSignOut={() => void handleSignOut()}
               otaVersion={ota.currentVersion}
               otaChecking={ota.checking}
+              otaDownloading={ota.downloading}
+              otaHasError={ota.hasError}
+              otaAvailable={ota.rawAvailable}
               otaStatusMsg={ota.statusMsg}
               onCheckForUpdate={() => void ota.checkForUpdate(true)}
+              onApplyUpdate={() => void ota.applyUpdate()}
             />
           )}
 
