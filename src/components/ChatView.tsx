@@ -54,6 +54,7 @@ interface ChatViewProps {
   currentUserId?: string;
   currentSenderName: string;
   partnerNickname?: string | null;
+  myAvatarUrl?: string | null;
   partnerAvatarUrl?: string | null;
   messages: ChatMessage[];
   hasMoreOlder: boolean;
@@ -144,6 +145,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   currentUserId,
   currentSenderName,
   partnerNickname,
+  myAvatarUrl,
   partnerAvatarUrl,
   messages,
   hasMoreOlder,
@@ -343,10 +345,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return messages;
   }, [actorId, filter, messages]);
 
-  // Keep newest messages (and typing dots bubble!) cleanly visible above the composer
+  // Instant jump to the very bottom the moment Chat opens (zero half-scrolled start!)
+  const didInitialScrollRef = useRef(false);
   useEffect(() => {
     const el = listRef.current;
-    if (!el) return;
+    if (!el || visibleMessages.length === 0) return;
+    if (!didInitialScrollRef.current) {
+      didInitialScrollRef.current = true;
+      el.scrollTop = el.scrollHeight;
+      window.requestAnimationFrame(() => {
+        if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+      });
+      window.setTimeout(() => {
+        if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+      }, 120);
+      return;
+    }
     if (stickToBottomRef.current) {
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
@@ -1134,6 +1148,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           durationSec={msg.duration_sec}
                           fileSize={msg.media_size}
                           isMine={isMine}
+                          avatarUrl={isMine ? myAvatarUrl : partnerAvatarUrl}
+                          senderInitial={
+                            (isMine
+                              ? currentSenderName
+                              : partnerNickname?.trim() || msg.sender_name)[0]?.toUpperCase() || 'M'
+                          }
                         />
                       ) : (
                         <div className="px-3 py-2 text-[12px] opacity-75">
@@ -1435,6 +1455,169 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
+            {/* Single Sleek WhatsApp-style Auto-Growing Textarea Pill + Mic/Send Circle */}
+            <div className="flex items-end gap-1.5">
+              <div
+                className="relative flex min-h-[44px] flex-1 items-end rounded-[24px] border bg-[var(--bg)] pl-1 pr-1 py-0.5 transition-colors"
+                style={{
+                  borderColor: isQuestionMode ? 'var(--gold)' : 'var(--border)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAttachMenu(false);
+                    setReactionPickerForMsg(null);
+                    setShowEmojiPicker((v) => !v);
+                  }}
+                  title="Emojis & stickers"
+                  aria-label="Emojis and stickers"
+                  className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition"
+                  style={
+                    showEmojiPicker
+                      ? { backgroundColor: 'var(--gold-soft)', color: 'var(--gold)' }
+                      : { color: 'var(--text-muted)' }
+                  }
+                >
+                  <Smile className="h-[19px] w-[19px]" />
+                </button>
+
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  value={text}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setText(val);
+                    onTypingChange(val.trim().length > 0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.shiftKey &&
+                      typeof window !== 'undefined' &&
+                      window.innerWidth >= 640
+                    ) {
+                      e.preventDefault();
+                      if (text.trim() && !uploading) {
+                        void handleSend(e as unknown as React.FormEvent);
+                      }
+                    }
+                  }}
+                  onFocus={() => {
+                    setShowAttachMenu(false);
+                    setShowEmojiPicker(false);
+                    const snap = () => {
+                      const el = listRef.current;
+                      if (el) el.scrollTop = el.scrollHeight;
+                    };
+                    window.setTimeout(snap, 80);
+                    window.setTimeout(snap, 260);
+                    window.setTimeout(snap, 450);
+                  }}
+                  onBlur={() => onTypingChange(false)}
+                  placeholder={
+                    replyingTo
+                      ? `Reply to ${replyingTo.sender_name}…`
+                      : isQuestionMode
+                      ? 'Ask a Deen question…'
+                      : 'Message'
+                  }
+                  className="max-h-[96px] min-h-[38px] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1.5 py-2 text-[15px] leading-snug text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setIsQuestionMode((v) => !v)}
+                  title="Ask a Deen Question"
+                  aria-label="Toggle Deen question mode"
+                  className="mb-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition"
+                  style={
+                    isQuestionMode
+                      ? { backgroundColor: 'var(--gold-soft)', color: 'var(--gold)' }
+                      : { color: 'var(--text-muted)' }
+                  }
+                >
+                  <HelpCircle className="h-[18px] w-[18px]" />
+                </button>
+
+                <div ref={attachMenuRef} className="relative mb-1">
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => {
+                      setShowEmojiPicker(false);
+                      setShowAttachMenu((v) => !v);
+                    }}
+                    title="Attach photo or video"
+                    aria-label="Attach media"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition"
+                    style={
+                      showAttachMenu
+                        ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }
+                        : { color: 'var(--text-muted)' }
+                    }
+                  >
+                    <Paperclip className="h-[18px] w-[18px]" />
+                  </button>
+
+                  {showAttachMenu && (
+                    <div className="absolute bottom-11 right-0 z-40 flex flex-col gap-1 overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-2xl min-w-[152px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          photoInputRef.current?.click();
+                        }}
+                        className="flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-left text-[13px] font-semibold text-[var(--text)] transition hover:bg-[var(--accent-soft)]"
+                      >
+                        <ImageIcon className="h-4 w-4 text-[var(--accent)]" />
+                        <span>Photo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          videoInputRef.current?.click();
+                        }}
+                        className="flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-left text-[13px] font-semibold text-[var(--text)] transition hover:bg-[var(--accent-soft)]"
+                      >
+                        <Video className="h-4 w-4 text-[var(--gold)]" />
+                        <span>Video (250 MB)</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {text.trim() ? (
+                <button
+                  type="submit"
+                  aria-label="Send message"
+                  disabled={uploading}
+                  className="btn-primary flex h-11 w-11 shrink-0 items-center justify-center p-0"
+                  style={{ borderRadius: '9999px' }}
+                >
+                  <Send className="h-[18px] w-[18px]" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Record voice note"
+                  disabled={uploading}
+                  onClick={() => {
+                    setShowAttachMenu(false);
+                    setShowEmojiPicker(false);
+                    void startVoiceRecord();
+                  }}
+                  className="btn-primary flex h-11 w-11 shrink-0 items-center justify-center p-0"
+                  style={{ borderRadius: '9999px' }}
+                >
+                  <Mic className="h-[19px] w-[19px]" />
+                </button>
+              )}
+            </div>
+
             {/* Full Categorized Emoji & All-Moods Sticker Drawer */}
             {showEmojiPicker && (
               <div className="rounded-[16px] border border-[var(--border)] bg-[var(--bg)] p-2.5">
@@ -1730,166 +1913,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
-            {/* Single Sleek WhatsApp-style Auto-Growing Textarea Pill + Mic/Send Circle */}
-            <div className="flex items-end gap-1.5">
-              <div
-                className="relative flex min-h-[44px] flex-1 items-end rounded-[24px] border bg-[var(--bg)] pl-1 pr-1 py-0.5 transition-colors"
-                style={{
-                  borderColor: isQuestionMode ? 'var(--gold)' : 'var(--border)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAttachMenu(false);
-                    setReactionPickerForMsg(null);
-                    setShowEmojiPicker((v) => !v);
-                  }}
-                  title="Emojis & stickers"
-                  aria-label="Emojis and stickers"
-                  className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition"
-                  style={
-                    showEmojiPicker
-                      ? { backgroundColor: 'var(--gold-soft)', color: 'var(--gold)' }
-                      : { color: 'var(--text-muted)' }
-                  }
-                >
-                  <Smile className="h-[19px] w-[19px]" />
-                </button>
-
-                <textarea
-                  ref={inputRef}
-                  rows={1}
-                  value={text}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setText(val);
-                    onTypingChange(val.trim().length > 0);
-                  }}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === 'Enter' &&
-                      !e.shiftKey &&
-                      typeof window !== 'undefined' &&
-                      window.innerWidth >= 640
-                    ) {
-                      e.preventDefault();
-                      if (text.trim() && !uploading) {
-                        void handleSend(e as unknown as React.FormEvent);
-                      }
-                    }
-                  }}
-                  onFocus={() => {
-                    setShowAttachMenu(false);
-                    setShowEmojiPicker(false);
-                    const snap = () => {
-                      const el = listRef.current;
-                      if (el) el.scrollTop = el.scrollHeight;
-                    };
-                    window.setTimeout(snap, 80);
-                    window.setTimeout(snap, 260);
-                    window.setTimeout(snap, 450);
-                  }}
-                  onBlur={() => onTypingChange(false)}
-                  placeholder={
-                    replyingTo
-                      ? `Reply to ${replyingTo.sender_name}…`
-                      : isQuestionMode
-                      ? 'Ask a Deen question…'
-                      : 'Message'
-                  }
-                  className="max-h-[96px] min-h-[38px] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1.5 py-2 text-[15px] leading-snug text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setIsQuestionMode((v) => !v)}
-                  title="Ask a Deen Question"
-                  aria-label="Toggle Deen question mode"
-                  className="mb-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition"
-                  style={
-                    isQuestionMode
-                      ? { backgroundColor: 'var(--gold-soft)', color: 'var(--gold)' }
-                      : { color: 'var(--text-muted)' }
-                  }
-                >
-                  <HelpCircle className="h-[18px] w-[18px]" />
-                </button>
-
-                <div ref={attachMenuRef} className="relative mb-1">
-                  <button
-                    type="button"
-                    disabled={uploading}
-                    onClick={() => {
-                      setShowEmojiPicker(false);
-                      setShowAttachMenu((v) => !v);
-                    }}
-                    title="Attach photo or video"
-                    aria-label="Attach media"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition"
-                    style={
-                      showAttachMenu
-                        ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }
-                        : { color: 'var(--text-muted)' }
-                    }
-                  >
-                    <Paperclip className="h-[18px] w-[18px]" />
-                  </button>
-
-                  {showAttachMenu && (
-                    <div className="absolute bottom-11 right-0 z-40 flex flex-col gap-1 overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-2xl min-w-[152px]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowAttachMenu(false);
-                          photoInputRef.current?.click();
-                        }}
-                        className="flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-left text-[13px] font-semibold text-[var(--text)] transition hover:bg-[var(--accent-soft)]"
-                      >
-                        <ImageIcon className="h-4 w-4 text-[var(--accent)]" />
-                        <span>Photo</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowAttachMenu(false);
-                          videoInputRef.current?.click();
-                        }}
-                        className="flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-left text-[13px] font-semibold text-[var(--text)] transition hover:bg-[var(--accent-soft)]"
-                      >
-                        <Video className="h-4 w-4 text-[var(--gold)]" />
-                        <span>Video (250 MB)</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {text.trim() ? (
-                <button
-                  type="submit"
-                  aria-label="Send message"
-                  disabled={uploading}
-                  className="btn-primary flex h-11 w-11 shrink-0 items-center justify-center rounded-full p-0"
-                >
-                  <Send className="h-[18px] w-[18px]" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  aria-label="Record voice note"
-                  disabled={uploading}
-                  onClick={() => {
-                    setShowAttachMenu(false);
-                    setShowEmojiPicker(false);
-                    void startVoiceRecord();
-                  }}
-                  className="btn-primary flex h-11 w-11 shrink-0 items-center justify-center rounded-full p-0"
-                >
-                  <Mic className="h-[19px] w-[19px]" />
-                </button>
-              )}
-            </div>
           </form>
         )}
       </div>

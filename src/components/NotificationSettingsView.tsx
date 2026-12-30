@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Bell, Volume2 } from 'lucide-react';
 import type { NotifAccent, NotifSound, NotificationPrefs } from '../types';
 import { NOTIF_ACCENT_HEX, NOTIF_SOUND_OPTIONS } from '../hooks/useNotificationPrefs';
@@ -7,6 +7,11 @@ import {
   playGentleAlarmChime,
   requestNotificationPermission,
 } from '../lib/times';
+import {
+  isNativeAndroid,
+  requestNativeNotificationPermissions,
+  showNativeStyledNotification,
+} from '../lib/nativeBridge';
 
 interface NotificationSettingsViewProps {
   prefs: NotificationPrefs;
@@ -23,10 +28,23 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
   onUpdate,
   onBack,
 }) => {
+  const nativeApp = isNativeAndroid();
   const [browserPerm, setBrowserPerm] = useState<string>(() => {
+    if (nativeApp) return 'prompt';
     if (!canUseBrowserNotifications()) return 'unsupported';
-    return Notification.permission;
+    try {
+      return typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    } catch {
+      return 'unsupported';
+    }
   });
+
+  useEffect(() => {
+    if (!nativeApp) return;
+    void requestNativeNotificationPermissions().then((granted) => {
+      setBrowserPerm(granted ? 'granted' : 'default');
+    });
+  }, [nativeApp]);
 
   const accentInfo = NOTIF_ACCENT_HEX[prefs.accent];
 
@@ -74,7 +92,11 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
             <div>
               <div className="text-[14px] font-semibold text-[var(--text)]">Device alerts</div>
               <div className="text-[12px] text-[var(--text-muted)]">
-                {browserPerm === 'granted'
+                {nativeApp
+                  ? browserPerm === 'granted'
+                    ? 'Native Forest-Green & Gold banners + offline prayer alarms active ✓'
+                    : 'Tap Enable to allow native alerts & prayer alarms'
+                  : browserPerm === 'granted'
                   ? pushSubscribed
                     ? 'Closed-app Web Push active ✓'
                     : 'Allowed — tap Sync Push to register'
@@ -86,18 +108,40 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
               </div>
             </div>
           </div>
-          {browserPerm !== 'unsupported' && (browserPerm !== 'granted' || !pushSubscribed) && (
+          {nativeApp ? (
             <button
               type="button"
               onClick={async () => {
-                const next = await requestNotificationPermission();
-                setBrowserPerm(next);
-                if (next === 'granted') await onEnablePush();
+                const granted = await requestNativeNotificationPermissions();
+                setBrowserPerm(granted ? 'granted' : 'denied');
+                if (granted) {
+                  await showNativeStyledNotification({
+                    title: 'Journey · Banner Active',
+                    body: 'Your custom Forest-Green & Gold notifications and offline prayer alarms are ready.',
+                    tag: 'journey-test',
+                    targetTab: 'today',
+                  });
+                }
               }}
-              className="btn-primary min-h-[38px] px-3.5 text-[13px]"
+              className="btn-primary min-h-[38px] shrink-0 px-3.5 text-[13px]"
             >
-              {browserPerm === 'granted' ? 'Sync Push' : 'Enable'}
+              {browserPerm === 'granted' ? 'Preview' : 'Enable'}
             </button>
+          ) : (
+            browserPerm !== 'unsupported' &&
+            (browserPerm !== 'granted' || !pushSubscribed) && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const next = await requestNotificationPermission();
+                  setBrowserPerm(next);
+                  if (next === 'granted') await onEnablePush();
+                }}
+                className="btn-primary min-h-[38px] shrink-0 px-3.5 text-[13px]"
+              >
+                {browserPerm === 'granted' ? 'Sync Push' : 'Enable'}
+              </button>
+            )
           )}
         </div>
       </section>
