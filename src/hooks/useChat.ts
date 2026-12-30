@@ -84,6 +84,8 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [uploading, setUploading] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStatusText, setUploadStatusText] = useState<string | null>(null);
+  const uploadQueueRef = useRef<boolean>(false);
 
   const [partnerStatus, setPartnerStatus] = useState<{
     online: boolean;
@@ -827,8 +829,10 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
         }
         return null;
       } finally {
-        setUploading(false);
-        setUploadProgress(null);
+        if (!uploadQueueRef.current) {
+          setUploading(false);
+          setUploadProgress(null);
+        }
       }
     },
     [demoMode, messages, senderName, sharedQuotes, user]
@@ -872,6 +876,118 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
       }
     },
     [demoMode, messages, sharedQuotes]
+  );
+
+  const editMessage = useCallback(
+    async (msg: ChatMessage, newBody: string): Promise<string | null> => {
+      const clean = newBody.trim();
+      if (!clean) return 'Message cannot be empty.';
+      const editedAt = new Date().toISOString();
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, body: clean, edited_at: editedAt } : m))
+      );
+
+      if (demoMode) {
+        persistDemo(
+          messages.map((m) => (m.id === msg.id ? { ...m, body: clean, edited_at: editedAt } : m)),
+          sharedQuotes
+        );
+        return null;
+      }
+      if (!supabase) return 'Not signed in.';
+      const { error } = await supabase
+        .from('chat_messages')
+        .update({ body: clean, edited_at: editedAt })
+        .eq('id', msg.id);
+      if (error) return error.message;
+      return null;
+    },
+    [demoMode, messages, sharedQuotes]
+  );
+
+  const togglePinMessage = useCallback(
+    async (msg: ChatMessage) => {
+      const nextPinned = !msg.is_pinned;
+      const pinnedAt = nextPinned ? new Date().toISOString() : null;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id ? { ...m, is_pinned: nextPinned, pinned_at: pinnedAt } : m
+        )
+      );
+      if (demoMode) {
+        persistDemo(
+          messages.map((m) =>
+            m.id === msg.id ? { ...m, is_pinned: nextPinned, pinned_at: pinnedAt } : m
+          ),
+          sharedQuotes
+        );
+        return;
+      }
+      if (!supabase) return;
+      await supabase
+        .from('chat_messages')
+        .update({ is_pinned: nextPinned, pinned_at: pinnedAt })
+        .eq('id', msg.id);
+    },
+    [demoMode, messages, sharedQuotes]
+  );
+
+  const toggleStarMessage = useCallback(
+    async (msg: ChatMessage) => {
+      const actorId = user?.id ?? senderName;
+      const current = Array.isArray(msg.starred_by) ? msg.starred_by : [];
+      const exists = current.includes(actorId);
+      const next = exists ? current.filter((id) => id !== actorId) : [...current, actorId];
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, starred_by: next } : m))
+      );
+      if (demoMode) {
+        persistDemo(
+          messages.map((m) => (m.id === msg.id ? { ...m, starred_by: next } : m)),
+          sharedQuotes
+        );
+        return;
+      }
+      if (!supabase) return;
+      await supabase.from('chat_messages').update({ starred_by: next }).eq('id', msg.id);
+    },
+    [demoMode, messages, senderName, sharedQuotes, user?.id]
+  );
+
+  const sendMultiplePhotos = useCallback(
+    async (files: File[], caption = ''): Promise<string | null> => {
+      if (files.length === 0) return null;
+      uploadQueueRef.current = true;
+      setUploading(true);
+      try {
+        let failed = 0;
+        let lastErr: string | null = null;
+        for (let i = 0; i < files.length; i++) {
+          setUploadStatusText(
+            files.length > 1 ? `Uploading photo ${i + 1} of ${files.length}…` : 'Uploading photo…'
+          );
+          setUploadProgress(Math.round(((i + 0.15) / files.length) * 100));
+          const err = await sendMediaMessage(files[i], 'photo', i === 0 ? caption : '');
+          if (err) {
+            failed++;
+            lastErr = err;
+          }
+          setUploadProgress(Math.round(((i + 1) / files.length) * 100));
+        }
+        if (failed > 0) {
+          return `${failed} of ${files.length} photo(s) failed: ${lastErr ?? 'Please retry.'}`;
+        }
+        return null;
+      } finally {
+        uploadQueueRef.current = false;
+        setUploading(false);
+        setUploadProgress(null);
+        setUploadStatusText(null);
+      }
+    },
+    [sendMediaMessage]
   );
 
   const toggleReaction = useCallback(
@@ -965,6 +1081,7 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     dismissToast,
     uploading,
     uploadProgress,
+    uploadStatusText,
     syncing,
     totalStorageBytes,
     partnerStatus,
@@ -973,7 +1090,11 @@ export function useChat({ user, senderName, demoMode, isChatOpen, notifPrefs }: 
     reload: loadAll,
     sendTextMessage,
     sendMediaMessage,
+    sendMultiplePhotos,
     markVideoRelayPurged,
+    editMessage,
+    togglePinMessage,
+    toggleStarMessage,
     toggleReaction,
     deleteMessage,
     addSharedQuote,

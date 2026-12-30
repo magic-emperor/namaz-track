@@ -770,11 +770,37 @@ export const App: React.FC = () => {
               mediaUrls={chat.mediaUrls}
               uploading={chat.uploading}
               uploadProgress={chat.uploadProgress}
+              uploadStatusText={chat.uploadStatusText}
               syncing={chat.syncing}
               partnerStatus={chat.partnerStatus}
               onTypingChange={chat.setTyping}
               onRecordingChange={chat.setRecordingStatus}
               onVideoRelayPurged={chat.markVideoRelayPurged}
+              onSendMultiplePhotos={async (files, caption) => {
+                const err = await chat.sendMultiplePhotos(files, caption);
+                if (!err) {
+                  void push.sendPushToPartner({
+                    title: senderName,
+                    body:
+                      files.length > 1
+                        ? `Sent ${files.length} photos`
+                        : caption?.trim()
+                        ? `Sent a photo: ${caption.trim()}`
+                        : 'Sent a photo',
+                    tag: 'journey-chat',
+                    url: '/?tab=chat',
+                    actions: [{ action: 'open_chat', title: 'Open Chat' }],
+                    icon:
+                      profiles.myAvatarUrl && profiles.myAvatarUrl.startsWith('https://')
+                        ? profiles.myAvatarUrl
+                        : undefined,
+                  });
+                }
+                return err;
+              }}
+              onEditMessage={chat.editMessage}
+              onTogglePin={chat.togglePinMessage}
+              onToggleStar={chat.toggleStarMessage}
               onSendText={async (body, kind, replyId) => {
                 const err = await chat.sendTextMessage(body, kind, replyId);
                 if (!err) {
