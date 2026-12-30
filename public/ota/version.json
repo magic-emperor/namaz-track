@@ -1,6 +1,6 @@
 {
-  "version": "1.4.3.0",
-  "build": 1,
+  "version": "1.4.3.1",
+  "build": 2,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "notes": "Journey v1.4.3.0 with live in-app OTA updates ready."
+  "notes": "WhatsApp top action bar, floating reactions & opposite swipe-to-reply."
 }

@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
   Bookmark,
   Check,
   CheckCheck,
   ChevronLeft,
+  Copy,
   Delete,
   Download,
   HelpCircle,
@@ -12,15 +14,20 @@ import {
   Loader2,
   Mic,
   MoreHorizontal,
+  MoreVertical,
   Palette,
   Paperclip,
+  Pencil,
   Pin,
+  PinOff,
+  Plus,
   Reply,
   Search,
   Send,
   Smile,
   SmilePlus,
   Square,
+  Trash2,
   Video,
   X,
 } from 'lucide-react';
@@ -46,9 +53,10 @@ import { VoiceNotePlayer } from './VoiceNotePlayer';
 import { RelayVideoCard } from './RelayVideoCard';
 import { ChatWallpaperModal } from './ChatWallpaperModal';
 import { MediaLightbox, type LightboxPhotoItem } from './MediaLightbox';
-import { MessageActionSheet } from './MessageActionSheet';
 import { RichMessageText } from './RichMessageText';
 import { ConfirmModal } from './ConfirmModal';
+
+const WHATSAPP_QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🎉'] as const;
 
 interface ChatViewProps {
   currentUserId?: string;
@@ -194,6 +202,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [stickerPack, setStickerPack] = useState<ChatSticker['pack']>('islamic');
   const [customStickerText, setCustomStickerText] = useState<string>('');
   const [actionSheetMsg, setActionSheetMsg] = useState<ChatMessage | null>(null);
+  const [showSelectionMenu, setShowSelectionMenu] = useState(false);
   const [reactionPickerForMsg, setReactionPickerForMsg] = useState<ChatMessage | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
@@ -430,9 +439,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
-  const handleTouchStart = (msg: ChatMessage, e: React.TouchEvent) => {
+  const swipingIsMineRef = useRef<boolean>(false);
+
+  const handleTouchStart = (msg: ChatMessage, isMine: boolean, e: React.TouchEvent) => {
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
+    swipingIsMineRef.current = isMine;
     setSwipingId(msg.id);
     setSwipeOffset(0);
     longPressTriggeredRef.current = false;
@@ -442,8 +454,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setSwipingId(null);
       setSwipeOffset(0);
       if ('vibrate' in navigator) navigator.vibrate(20);
+      setShowSelectionMenu(false);
       setActionSheetMsg(msg);
-    }, 420);
+    }, 400);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -452,8 +465,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const dy = Math.abs(e.touches[0].clientY - touchStartYRef.current);
     if (Math.abs(dx) > 10 || dy > 10) cancelLongPress();
     if (dy > 36) return;
-    if (dx < 0) {
+    // WhatsApp-exact opposite swipe directions:
+    // - Your messages (right side): pull LEFT (negative dx)
+    // - Partner messages (left side): pull RIGHT (positive dx)
+    if (swipingIsMineRef.current && dx < 0) {
       setSwipeOffset(Math.max(-68, dx));
+    } else if (!swipingIsMineRef.current && dx > 0) {
+      setSwipeOffset(Math.min(68, dx));
     }
   };
 
@@ -463,7 +481,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       longPressTriggeredRef.current = false;
       return;
     }
-    if (swipeOffset <= -48) {
+    if (Math.abs(swipeOffset) >= 48) {
       if ('vibrate' in navigator) navigator.vibrate(15);
       triggerReply(msg);
     }
@@ -615,58 +633,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onClose={() => setShowWallpaperModal(false)}
       />
 
-      {/* Stylish Long-Press Action Sheet + Floating Reactions (tap anywhere outside to close!) */}
-      <MessageActionSheet
-        msg={actionSheetMsg}
-        isMine={
-          Boolean(
-            actionSheetMsg &&
-              ((currentUserId && actionSheetMsg.sender_id === currentUserId) ||
-                (!actionSheetMsg.sender_id && actionSheetMsg.sender_name === currentSenderName))
-          )
-        }
-        isStarred={Boolean(
-          actionSheetMsg && (actionSheetMsg.starred_by ?? []).includes(actorId)
-        )}
-        senderLabel={
-          actionSheetMsg
-            ? (currentUserId && actionSheetMsg.sender_id === currentUserId) ||
-              (!actionSheetMsg.sender_id && actionSheetMsg.sender_name === currentSenderName)
-              ? actionSheetMsg.sender_name
-              : partnerNickname?.trim() || actionSheetMsg.sender_name
-            : ''
-        }
-        preview={actionSheetMsg ? previewSnippet(actionSheetMsg) : ''}
-        onReact={(emoji) => {
-          if (actionSheetMsg) void onToggleReaction(actionSheetMsg, emoji);
-        }}
-        onOpenFullEmojiReact={() => {
-          if (!actionSheetMsg) return;
-          setReactionPickerForMsg(actionSheetMsg);
-          setEmojiSearch('');
-          setPickerTab('emoji');
-          setShowEmojiPicker(true);
-        }}
-        onReply={() => actionSheetMsg && triggerReply(actionSheetMsg)}
-        onCopy={() => {
-          if (actionSheetMsg?.body && navigator.clipboard) {
-            void navigator.clipboard.writeText(actionSheetMsg.body);
-            setSavingNotice('Copied');
-            window.setTimeout(() => setSavingNotice(null), 1500);
-          }
-        }}
-        onTogglePin={() => actionSheetMsg && void onTogglePin(actionSheetMsg)}
-        onToggleStar={() => actionSheetMsg && void onToggleStar(actionSheetMsg)}
-        onEdit={() => {
-          if (!actionSheetMsg) return;
-          setReplyingTo(null);
-          setEditingMsg(actionSheetMsg);
-          setText(actionSheetMsg.body || '');
-          window.setTimeout(() => inputRef.current?.focus(), 60);
-        }}
-        onDelete={() => actionSheetMsg && setDeleteTarget(actionSheetMsg)}
-        onClose={() => setActionSheetMsg(null)}
-      />
+      {/* Dismiss WhatsApp selection mode when pressing Escape */}
+      {actionSheetMsg && (
+        <div
+          aria-hidden="true"
+          onClick={() => {
+            setShowSelectionMenu(false);
+            setActionSheetMsg(null);
+          }}
+          className="fixed inset-0 z-10 bg-transparent"
+        />
+      )}
 
       {/* Upgraded Swipeable Fullscreen Photo Gallery Lightbox */}
       <MediaLightbox
@@ -705,11 +682,151 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
 
-      {/* Compact WhatsApp-style Single Sticky Top Bar (zero double scroll, stays above keyboard!) */}
+      {/* Compact WhatsApp-style Top Bar -> seamlessly becomes Contextual Selection Bar on Long-Press! */}
       {(() => {
         const displayPartner = partnerNickname?.trim() || partnerStatus.name || 'Partner';
+        if (actionSheetMsg) {
+          const selIsMine =
+            (currentUserId && actionSheetMsg.sender_id === currentUserId) ||
+            (!actionSheetMsg.sender_id && actionSheetMsg.sender_name === currentSenderName);
+          const selCanEdit =
+            selIsMine && (actionSheetMsg.kind === 'text' || actionSheetMsg.kind === 'question');
+          const selIsStarred = (actionSheetMsg.starred_by ?? []).includes(actorId);
+          return (
+            <div className="relative z-30 shrink-0 border-b border-[var(--border)] bg-[#14201A] px-2 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 text-[#EEE9DB] shadow-md">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Cancel selection"
+                    onClick={() => {
+                      setShowSelectionMenu(false);
+                      setActionSheetMsg(null);
+                    }}
+                    className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10"
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+                  <span className="font-display text-[19px] tabular-nums">1</span>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Reply to selected message"
+                    onClick={() => {
+                      const target = actionSheetMsg;
+                      setActionSheetMsg(null);
+                      setShowSelectionMenu(false);
+                      triggerReply(target);
+                    }}
+                    className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10"
+                  >
+                    <Reply className="h-5 w-5" />
+                  </button>
+                  {selCanEdit && (
+                    <button
+                      type="button"
+                      aria-label="Edit selected message"
+                      onClick={() => {
+                        const target = actionSheetMsg;
+                        setActionSheetMsg(null);
+                        setShowSelectionMenu(false);
+                        setReplyingTo(null);
+                        setEditingMsg(target);
+                        setText(target.body || '');
+                        window.setTimeout(() => inputRef.current?.focus(), 60);
+                      }}
+                      className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10"
+                    >
+                      <Pencil className="h-4.5 w-4.5" />
+                    </button>
+                  )}
+                  {selIsMine && (
+                    <button
+                      type="button"
+                      aria-label="Delete selected message"
+                      onClick={() => {
+                        const target = actionSheetMsg;
+                        setActionSheetMsg(null);
+                        setShowSelectionMenu(false);
+                        setDeleteTarget(target);
+                      }}
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-rose-300 hover:bg-white/10"
+                    >
+                      <Trash2 className="h-5 w-5" />
+                    </button>
+                  )}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-label="More message options"
+                      onClick={() => setShowSelectionMenu((v) => !v)}
+                      className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10"
+                    >
+                      <MoreVertical className="h-5 w-5" />
+                    </button>
+                    {showSelectionMenu && (
+                      <div className="absolute right-0 top-10 z-40 min-w-[180px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--surface)] py-1 text-[var(--text)] shadow-2xl">
+                        {actionSheetMsg.body?.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (navigator.clipboard) {
+                                void navigator.clipboard.writeText(actionSheetMsg.body);
+                                setSavingNotice('Copied');
+                                window.setTimeout(() => setSavingNotice(null), 1500);
+                              }
+                              setShowSelectionMenu(false);
+                              setActionSheetMsg(null);
+                            }}
+                            className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[13.5px] font-semibold hover:bg-[var(--accent-soft)]"
+                          >
+                            <Copy className="h-4 w-4 text-[var(--text-muted)]" />
+                            Copy
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void onTogglePin(actionSheetMsg);
+                            setShowSelectionMenu(false);
+                            setActionSheetMsg(null);
+                          }}
+                          className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[13.5px] font-semibold hover:bg-[var(--accent-soft)]"
+                        >
+                          {actionSheetMsg.is_pinned ? (
+                            <PinOff className="h-4 w-4 text-[var(--gold)]" />
+                          ) : (
+                            <Pin className="h-4 w-4 text-[var(--gold)]" />
+                          )}
+                          {actionSheetMsg.is_pinned ? 'Unpin' : 'Pin'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void onToggleStar(actionSheetMsg);
+                            setShowSelectionMenu(false);
+                            setActionSheetMsg(null);
+                          }}
+                          className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[13.5px] font-semibold hover:bg-[var(--accent-soft)]"
+                        >
+                          <Bookmark
+                            className="h-4 w-4 text-[var(--gold)]"
+                            fill={selIsStarred ? 'currentColor' : 'none'}
+                          />
+                          {selIsStarred ? 'Unsave' : 'Save'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        }
         return (
-          <div className="shrink-0 border-b border-[var(--border)] bg-[var(--surface)] px-2.5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2">
+          <div className="relative z-20 shrink-0 border-b border-[var(--border)] bg-[var(--surface)] px-2.5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <button
@@ -922,15 +1039,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 )}
                 <div
                   id={`msg-${msg.id}`}
-                  onTouchStart={(e) => handleTouchStart(msg, e)}
+                  onTouchStart={(e) => handleTouchStart(msg, isMine, e)}
                   onTouchMove={handleTouchMove}
                   onTouchEnd={() => handleTouchEnd(msg)}
                   onContextMenu={(e) => {
                     e.preventDefault();
+                    setShowSelectionMenu(false);
                     setActionSheetMsg(msg);
                   }}
                   onDoubleClick={() => void onToggleReaction(msg, '❤️')}
                   onClick={() => {
+                    if (actionSheetMsg) {
+                      setShowSelectionMenu(false);
+                      setActionSheetMsg(null);
+                      return;
+                    }
                     const now = Date.now();
                     if (lastTapRef.current.id === msg.id && now - lastTapRef.current.at < 280) {
                       void onToggleReaction(msg, '❤️');
@@ -939,15 +1062,67 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       lastTapRef.current = { id: msg.id, at: now };
                     }
                   }}
-                  className={`relative flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                  className={`relative -mx-3.5 flex flex-col px-3.5 py-0.5 transition-colors ${
+                    isMine ? 'items-end' : 'items-start'
+                  } ${
+                    actionSheetMsg?.id === msg.id
+                      ? 'z-20 bg-[#A7C9A9]/20'
+                      : ''
+                  }`}
                 >
-                {/* Swipe reply indicator */}
+                {/* WhatsApp-exact opposite swipe reply indicators */}
                 {swipingId === msg.id && offset < -12 && (
                   <div
-                    className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-opacity"
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-opacity"
                     style={{ opacity: Math.min(1, Math.abs(offset) / 48) }}
                   >
                     <Reply className="h-4 w-4" />
+                  </div>
+                )}
+                {swipingId === msg.id && offset > 12 && (
+                  <div
+                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-opacity"
+                    style={{ opacity: Math.min(1, Math.abs(offset) / 48) }}
+                  >
+                    <Reply className="h-4 w-4 -scale-x-100" />
+                  </div>
+                )}
+
+                {/* WhatsApp Floating Emoji Reaction Pill right on top of selected bubble */}
+                {actionSheetMsg?.id === msg.id && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="relative z-30 mb-1.5 flex w-fit items-center gap-0.5 rounded-full border border-white/15 bg-[#1E2823]/95 px-2 py-1 shadow-2xl animate-[scaleIn_150ms_cubic-bezier(0.2,0.9,0.3,1.1)]"
+                  >
+                    {WHATSAPP_QUICK_REACTIONS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => {
+                          void onToggleReaction(msg, emoji);
+                          setShowSelectionMenu(false);
+                          setActionSheetMsg(null);
+                        }}
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-[22px] transition hover:scale-125 active:scale-95"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      aria-label="More emoji reactions"
+                      onClick={() => {
+                        setActionSheetMsg(null);
+                        setShowSelectionMenu(false);
+                        setReactionPickerForMsg(msg);
+                        setEmojiSearch('');
+                        setPickerTab('emoji');
+                        setShowEmojiPicker(true);
+                      }}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
                   </div>
                 )}
 
