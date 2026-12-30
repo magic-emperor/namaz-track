@@ -22,6 +22,7 @@ export interface JourneyNativePlugin {
     enabled: boolean;
   }): Promise<{ ok: boolean; scheduled: number }>;
   cancelPrayerAlarms(): Promise<{ ok: boolean }>;
+  setSoundPrefs(options: { soundEnabled: boolean; soundTone: string }): Promise<{ ok: boolean }>;
   requestNativePermissions(): Promise<{ notifications: boolean; exactAlarms: boolean }>;
 }
 
@@ -71,6 +72,18 @@ export async function showNativeStyledNotification(options: {
     return Boolean(res?.ok);
   } catch {
     return false;
+  }
+}
+
+export async function syncNativeSoundPrefs(
+  soundEnabled: boolean,
+  soundTone: string
+): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await JourneyNative.setSoundPrefs({ soundEnabled, soundTone });
+  } catch {
+    // Non-blocking
   }
 }
 

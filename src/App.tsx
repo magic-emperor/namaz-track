@@ -33,7 +33,7 @@ import { TasbihView } from './components/TasbihView';
 import { NotificationSettingsView } from './components/NotificationSettingsView';
 import { SettingsView } from './components/SettingsView';
 import { SiteFooter } from './components/SiteFooter';
-import { syncNativeStatusBar } from './lib/nativeBridge';
+import { syncNativeSoundPrefs, syncNativeStatusBar } from './lib/nativeBridge';
 
 const VALID_TABS = new Set<TabId>([
   'today',
@@ -173,6 +173,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     void syncNativeStatusBar(theme.isDark);
   }, [theme.isDark]);
+
+  useEffect(() => {
+    void syncNativeSoundPrefs(notif.prefs.soundEnabled, notif.prefs.soundTone);
+  }, [notif.prefs.soundEnabled, notif.prefs.soundTone]);
 
   const streaks = useMemo(
     () => calculateStreaks(tracker.entries, tracker.today),

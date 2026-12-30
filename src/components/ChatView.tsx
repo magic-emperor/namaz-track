@@ -238,7 +238,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const stickToBottomRef = useRef<boolean>(true);
   const lastTapRef = useRef<{ id: string; at: number }>({ id: '', at: 0 });
 
-  // Persist half-typed draft reliably across tab switches, Back presses, and mobile swipe-close
+  // Debounced draft persistence (eliminates synchronous localStorage write on every keystroke!)
   useEffect(() => {
     const saveDraft = () => {
       try {
@@ -248,19 +248,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
         // Ignore
       }
     };
-    saveDraft();
+    const t = window.setTimeout(saveDraft, 320);
     window.addEventListener('pagehide', saveDraft);
     document.addEventListener('visibilitychange', saveDraft);
     return () => {
+      window.clearTimeout(t);
       window.removeEventListener('pagehide', saveDraft);
       document.removeEventListener('visibilitychange', saveDraft);
     };
   }, [editingMsg, text]);
 
-  // Auto-grow composer textarea smoothly up to ~4 lines (96px), just like WhatsApp
+  // Smooth auto-grow composer textarea without layout reflow thrashing on short single-line typing
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
+    if (!text || (!text.includes('\n') && text.length < 34)) {
+      if (el.style.height !== '38px') el.style.height = '38px';
+      return;
+    }
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
   }, [text]);
@@ -308,6 +313,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const actorId = currentUserId ?? currentSenderName;
 
+  const isMsgMine = (m: ChatMessage): boolean =>
+    Boolean(
+      (currentUserId && m.sender_id === currentUserId) ||
+        (!m.sender_id && m.sender_name === currentSenderName)
+    );
+
+  // Always show the locally saved partner nickname (e.g. "Aien") everywhere in Chat & replies!
+  const getMsgSenderLabel = (m: ChatMessage): string =>
+    !isMsgMine(m) && partnerNickname?.trim() ? partnerNickname.trim() : m.sender_name;
+
   const pinnedMessages = useMemo(
     () => messages.filter((m) => Boolean(m.is_pinned)),
     [messages]
@@ -353,6 +368,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
     return messages;
   }, [actorId, filter, messages]);
+
+  // Ref for stable event callbacks inside memoized message/emoji trees (0ms keypress!)
+  const renderHandlersRef = useRef({
+    handleTouchStart: (_msg: ChatMessage, _isMine: boolean, _e: React.TouchEvent) => {},
+    handleTouchMove: (_e: React.TouchEvent) => {},
+    handleTouchEnd: (_msg: ChatMessage) => {},
+    openPhotoInLightbox: (_msgId: string) => {},
+    handleSaveCrossOriginPhoto: (_url: string, _name: string) => Promise.resolve(),
+    onToggleReaction,
+    onVideoRelayPurged,
+  });
 
   // Instant jump to the very bottom the moment Chat opens (zero half-scrolled start!)
   const didInitialScrollRef = useRef(false);
@@ -488,6 +514,519 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setSwipingId(null);
     setSwipeOffset(0);
   };
+
+  renderHandlersRef.current = {
+    handleTouchStart,
+    handleTouchMove,
+    handleTouchEnd,
+    openPhotoInLightbox,
+    handleSaveCrossOriginPhoto,
+    onToggleReaction,
+    onVideoRelayPurged,
+  };
+
+  // Memoize rendered message list so typing a letter NEVER re-renders 400+ bubbles or RichMessageText regexes!
+  const renderedMessages = useMemo(
+    () =>
+      visibleMessages.map((msg, msgIdx) => {
+        const isMine =
+          (currentUserId && msg.sender_id === currentUserId) ||
+          (!msg.sender_id && msg.sender_name === currentSenderName);
+        const senderLabel =
+          !isMine && partnerNickname?.trim() ? partnerNickname.trim() : msg.sender_name;
+        const url = msg.media_path ? mediaUrls[msg.media_path] : undefined;
+        const repliedMsg = msg.reply_to_id ? messageById.get(msg.reply_to_id) : undefined;
+        const repliedIsMine = repliedMsg
+          ? (currentUserId && repliedMsg.sender_id === currentUserId) ||
+            (!repliedMsg.sender_id && repliedMsg.sender_name === currentSenderName)
+          : false;
+        const repliedSenderLabel = repliedMsg
+          ? !repliedIsMine && partnerNickname?.trim()
+            ? partnerNickname.trim()
+            : repliedMsg.sender_name
+          : '';
+        const offset = swipingId === msg.id ? swipeOffset : 0;
+        const prevMsg = msgIdx > 0 ? visibleMessages[msgIdx - 1] : null;
+        const showDateSep =
+          !prevMsg || getDayKey(prevMsg.created_at) !== getDayKey(msg.created_at);
+        const isSelected = actionSheetMsg?.id === msg.id;
+
+        return (
+          <React.Fragment key={msg.id}>
+            {showDateSep && (
+              <div className="flex justify-center py-1">
+                <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-3 py-0.5 text-[10.5px] font-semibold text-[var(--text-muted)] shadow-sm backdrop-blur-sm">
+                  {formatDayPill(msg.created_at)}
+                </span>
+              </div>
+            )}
+            <div
+              id={`msg-${msg.id}`}
+              onTouchStart={(e) => renderHandlersRef.current.handleTouchStart(msg, isMine, e)}
+              onTouchMove={(e) => renderHandlersRef.current.handleTouchMove(e)}
+              onTouchEnd={() => renderHandlersRef.current.handleTouchEnd(msg)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setShowSelectionMenu(false);
+                setActionSheetMsg(msg);
+              }}
+              onDoubleClick={() => void renderHandlersRef.current.onToggleReaction(msg, '❤️')}
+              onClick={() => {
+                if (actionSheetMsg) {
+                  setShowSelectionMenu(false);
+                  setActionSheetMsg(null);
+                  return;
+                }
+                const now = Date.now();
+                if (lastTapRef.current.id === msg.id && now - lastTapRef.current.at < 280) {
+                  void renderHandlersRef.current.onToggleReaction(msg, '❤️');
+                  lastTapRef.current = { id: '', at: 0 };
+                } else {
+                  lastTapRef.current = { id: msg.id, at: now };
+                }
+              }}
+              className={`relative -mx-3.5 flex flex-col px-3.5 py-0.5 transition-colors ${
+                isMine ? 'items-end' : 'items-start'
+              } ${isSelected ? 'z-20 bg-[#A7C9A9]/20' : ''}`}
+            >
+              {/* WhatsApp-exact opposite swipe reply indicators */}
+              {swipingId === msg.id && offset < -12 && (
+                <div
+                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-opacity"
+                  style={{ opacity: Math.min(1, Math.abs(offset) / 48) }}
+                >
+                  <Reply className="h-4 w-4" />
+                </div>
+              )}
+              {swipingId === msg.id && offset > 12 && (
+                <div
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-opacity"
+                  style={{ opacity: Math.min(1, Math.abs(offset) / 48) }}
+                >
+                  <Reply className="h-4 w-4 -scale-x-100" />
+                </div>
+              )}
+
+              {/* WhatsApp Floating Emoji Reaction Pill right on top of selected bubble */}
+              {isSelected && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative z-30 mb-1.5 flex w-fit items-center gap-0.5 rounded-full border border-white/15 bg-[#1E2823]/95 px-2 py-1 shadow-2xl animate-[scaleIn_150ms_cubic-bezier(0.2,0.9,0.3,1.1)]"
+                >
+                  {WHATSAPP_QUICK_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => {
+                        void renderHandlersRef.current.onToggleReaction(msg, emoji);
+                        setShowSelectionMenu(false);
+                        setActionSheetMsg(null);
+                      }}
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-[22px] transition hover:scale-125 active:scale-95"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    aria-label="More emoji reactions"
+                    onClick={() => {
+                      setActionSheetMsg(null);
+                      setShowSelectionMenu(false);
+                      setReactionPickerForMsg(msg);
+                      setEmojiSearch('');
+                      setPickerTab('emoji');
+                      setShowEmojiPicker(true);
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
+              <div
+                className="max-w-[88%] rounded-[20px] px-3 py-2.5 text-[14px] leading-relaxed transition-transform duration-150"
+                style={{
+                  transform: offset ? `translateX(${offset}px)` : undefined,
+                  ...(msg.kind === 'question'
+                    ? isMine
+                      ? {
+                          backgroundColor: 'var(--night)',
+                          border: '1px solid var(--gold)',
+                          color: 'var(--night-text)',
+                        }
+                      : {
+                          backgroundColor: 'var(--gold-soft)',
+                          border: '1px solid var(--gold)',
+                          color: 'var(--text)',
+                        }
+                    : isMine
+                    ? {
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-contrast)',
+                      }
+                    : {
+                        backgroundColor: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--text)',
+                      }),
+                }}
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-3 px-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold opacity-85">{senderLabel}</span>
+                    {msg.kind === 'question' && (
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                        style={{ backgroundColor: 'var(--gold)', color: '#0F1612' }}
+                      >
+                        Question
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {msg.is_pinned && (
+                      <Pin className="h-3 w-3 opacity-80" aria-label="Pinned" />
+                    )}
+                    {(msg.starred_by ?? []).includes(actorId) && (
+                      <Bookmark
+                        className="h-3 w-3 opacity-85"
+                        fill="currentColor"
+                        aria-label="Saved"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      aria-label="React to message"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActionSheetMsg(msg);
+                      }}
+                      className="opacity-65 transition hover:opacity-100"
+                    >
+                      <SmilePlus className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Message options"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActionSheetMsg(msg);
+                      }}
+                      className="opacity-65 transition hover:opacity-100"
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quoted Reply inside Bubble */}
+                {repliedMsg && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      document
+                        .getElementById(`msg-${repliedMsg.id}`)
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                    }
+                    className="mb-2 block w-full rounded-[10px] border-l-2 px-2.5 py-1.5 text-left text-[12px]"
+                    style={{
+                      borderColor: 'var(--gold)',
+                      backgroundColor: isMine ? 'rgba(15, 22, 18, 0.16)' : 'var(--bg)',
+                    }}
+                  >
+                    <div className="font-semibold opacity-90">{repliedSenderLabel}</div>
+                    <div className="truncate opacity-80">{previewSnippet(repliedMsg)}</div>
+                  </button>
+                )}
+
+                {/* Photo Card */}
+                {msg.kind === 'photo' && (
+                  <div className="mb-1.5 overflow-hidden rounded-[14px] bg-black/15">
+                    {url ? (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => renderHandlersRef.current.openPhotoInLightbox(msg.id)}
+                          className="block w-full"
+                          aria-label="View photo full screen"
+                        >
+                          <img
+                            src={url}
+                            alt={msg.body || 'Shared photo'}
+                            className="max-h-[280px] w-full object-cover"
+                          />
+                        </button>
+                        <div className="flex items-center justify-between bg-black/45 px-2.5 py-1.5 text-[11px] text-white backdrop-blur-sm">
+                          <span className="tabular-nums">
+                            Photo{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void renderHandlersRef.current.handleSaveCrossOriginPhoto(
+                                url,
+                                `journey-photo-${msg.id.slice(0, 8)}.jpg`
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 font-semibold hover:underline"
+                          >
+                            <Download className="h-3 w-3" />
+                            Save
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="px-6 py-8 text-center text-[12px] opacity-75">
+                        Loading photo…
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Video Card */}
+                {msg.kind === 'video' &&
+                  (msg.video_relay ? (
+                    <RelayVideoCard
+                      msg={msg}
+                      isMine={isMine}
+                      thumbUrl={
+                        (msg.video_relay.thumbPath && mediaUrls[msg.video_relay.thumbPath]) ||
+                        url
+                      }
+                      onPurgedLocally={(m) => renderHandlersRef.current.onVideoRelayPurged(m)}
+                    />
+                  ) : (
+                    <div className="mb-1.5 overflow-hidden rounded-[14px] border border-black/15 bg-black">
+                      {url ? (
+                        <>
+                          <video
+                            src={url}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="max-h-[280px] w-full bg-black"
+                          />
+                          <div className="flex items-center justify-between bg-[var(--night)] px-3 py-1.5 text-[11px] text-[var(--night-text)]">
+                            <span className="tabular-nums">
+                              Video{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
+                            </span>
+                            <a
+                              href={url}
+                              download="shared-video"
+                              className="inline-flex items-center gap-1 font-semibold text-[var(--gold)] hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              Save
+                            </a>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="px-6 py-8 text-center text-[12px] text-white/75">
+                          Loading video…
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                {/* Custom Voice Note Player */}
+                {msg.kind === 'voice' && (
+                  <div className="my-0.5">
+                    {url ? (
+                      <VoiceNotePlayer
+                        src={url}
+                        durationSec={msg.duration_sec}
+                        fileSize={msg.media_size}
+                        isMine={isMine}
+                        avatarUrl={isMine ? myAvatarUrl : partnerAvatarUrl}
+                        senderInitial={
+                          (isMine ? currentSenderName : senderLabel)[0]?.toUpperCase() || 'M'
+                        }
+                      />
+                    ) : (
+                      <div className="px-3 py-2 text-[12px] opacity-75">
+                        Loading voice note…
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {msg.kind === 'sticker' ? (
+                  (() => {
+                    const st = ALL_STICKERS.find((s) => s.label === msg.body);
+                    return (
+                      <div
+                        className="my-1 rounded-[16px] border px-4 py-3 text-center shadow-inner"
+                        style={{
+                          background: st?.bg ?? 'linear-gradient(135deg,#1b3024,#111d16)',
+                          borderColor: st?.border ?? 'rgba(217,180,95,0.55)',
+                          color: st?.text ?? '#eee9db',
+                        }}
+                      >
+                        <div className="text-[26px] leading-none">{st?.emoji ?? '✨'}</div>
+                        {st?.arabic && (
+                          <div
+                            dir="rtl"
+                            className="mt-1 text-[21px] leading-relaxed"
+                            style={{ fontFamily: 'Amiri, Georgia, serif', color: st.subText }}
+                          >
+                            {st.arabic}
+                          </div>
+                        )}
+                        <div className="mt-1 text-[12.5px] font-semibold tracking-wide">
+                          {msg.body}
+                        </div>
+                      </div>
+                    );
+                  })()
+                ) : (
+                  msg.body && (
+                    <div className="mt-1 px-0.5">
+                      <RichMessageText text={msg.body} isMine={isMine} />
+                    </div>
+                  )
+                )}
+              </div>
+
+              {/* Reaction Badges */}
+              {msg.reactions && Object.keys(msg.reactions).length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1 px-0.5">
+                  {Object.entries(msg.reactions).map(([emoji, users]) => {
+                    if (!users || users.length === 0) return null;
+                    const mine = users.includes(actorId);
+                    return (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => void renderHandlersRef.current.onToggleReaction(msg, emoji)}
+                        className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11.5px] font-semibold tabular-nums transition"
+                        style={
+                          mine
+                            ? {
+                                borderColor: 'var(--gold)',
+                                backgroundColor: 'var(--gold-soft)',
+                                color: 'var(--text)',
+                              }
+                            : {
+                                borderColor: 'var(--border)',
+                                backgroundColor: 'var(--surface)',
+                                color: 'var(--text-muted)',
+                              }
+                        }
+                      >
+                        <span>{emoji}</span>
+                        <span>{users.length}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Timestamp + Edited + Seen Read Receipt */}
+              <span className="mt-0.5 inline-flex items-center gap-1 px-1 text-[11px] text-[var(--text-muted)]">
+                <span>{formatMsgTime(msg.created_at)}</span>
+                {msg.edited_at && <span className="italic opacity-75">edited</span>}
+                {isMine &&
+                  ((msg.seen_by ?? []).some((id) => id !== currentUserId) ? (
+                    <span
+                      className="inline-flex items-center gap-0.5 font-semibold"
+                      style={{ color: 'var(--gold)' }}
+                    >
+                      <CheckCheck className="h-3.5 w-3.5" />
+                      Seen
+                    </span>
+                  ) : (
+                    <Check className="h-3 w-3 opacity-70" />
+                  ))}
+              </span>
+            </div>
+          </React.Fragment>
+        );
+      }),
+    [
+      actionSheetMsg,
+      actorId,
+      currentSenderName,
+      currentUserId,
+      mediaUrls,
+      messageById,
+      myAvatarUrl,
+      partnerAvatarUrl,
+      partnerNickname,
+      swipeOffset,
+      swipingId,
+      visibleMessages,
+    ]
+  );
+
+  // Memoize emoji grid so tapping emojis / typing doesn't re-create 260+ buttons every render
+  const renderedEmojiContent = useMemo(() => {
+    const q = emojiSearch.trim().toLowerCase();
+    if (q) {
+      const matched = EMOJI_CATEGORIES.flatMap((c) => c.items).filter(
+        (it) => it.tags.includes(q) || it.char.includes(q)
+      );
+      if (matched.length === 0) {
+        return (
+          <p className="py-4 text-center text-[12px] text-[var(--text-muted)]">
+            No emojis match “{emojiSearch}”
+          </p>
+        );
+      }
+      return (
+        <div className="grid grid-cols-8 gap-0.5">
+          {matched.map((it, idx) => (
+            <button
+              key={`s-${it.char}-${idx}`}
+              type="button"
+              onClick={() => {
+                if (reactionPickerForMsg) {
+                  void renderHandlersRef.current.onToggleReaction(reactionPickerForMsg, it.char);
+                  setReactionPickerForMsg(null);
+                  setShowEmojiPicker(false);
+                } else {
+                  setText((prev) => prev + it.char);
+                }
+              }}
+              className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
+            >
+              {it.char}
+            </button>
+          ))}
+        </div>
+      );
+    }
+
+    return EMOJI_CATEGORIES.map((cat) => (
+      <div key={cat.id} id={`emoji-sec-${cat.id}`} className="scroll-mt-1">
+        <div className="sticky top-0 z-10 mb-1 bg-[var(--bg)]/95 px-1 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] backdrop-blur-sm">
+          {cat.icon} {cat.label}
+        </div>
+        <div className="grid grid-cols-8 gap-0.5">
+          {cat.items.map((it, idx) => (
+            <button
+              key={`${cat.id}-${it.char}-${idx}`}
+              type="button"
+              onClick={() => {
+                if (reactionPickerForMsg) {
+                  void renderHandlersRef.current.onToggleReaction(reactionPickerForMsg, it.char);
+                  setReactionPickerForMsg(null);
+                  setShowEmojiPicker(false);
+                } else {
+                  setText((prev) => prev + it.char);
+                }
+              }}
+              className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
+            >
+              {it.char}
+            </button>
+          ))}
+        </div>
+      </div>
+    ));
+  }, [emojiSearch, reactionPickerForMsg]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1017,420 +1556,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               : 'No messages yet. Say Assalamu Alaikum, ask a question, or send a voice note.'}
           </div>
         ) : (
-          visibleMessages.map((msg, msgIdx) => {
-            const isMine =
-              (currentUserId && msg.sender_id === currentUserId) ||
-              (!msg.sender_id && msg.sender_name === currentSenderName);
-            const url = msg.media_path ? mediaUrls[msg.media_path] : undefined;
-            const repliedMsg = msg.reply_to_id ? messageById.get(msg.reply_to_id) : undefined;
-            const offset = swipingId === msg.id ? swipeOffset : 0;
-            const prevMsg = msgIdx > 0 ? visibleMessages[msgIdx - 1] : null;
-            const showDateSep =
-              !prevMsg || getDayKey(prevMsg.created_at) !== getDayKey(msg.created_at);
-
-            return (
-              <React.Fragment key={msg.id}>
-                {showDateSep && (
-                  <div className="flex justify-center py-1">
-                    <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-3 py-0.5 text-[10.5px] font-semibold text-[var(--text-muted)] shadow-sm backdrop-blur-sm">
-                      {formatDayPill(msg.created_at)}
-                    </span>
-                  </div>
-                )}
-                <div
-                  id={`msg-${msg.id}`}
-                  onTouchStart={(e) => handleTouchStart(msg, isMine, e)}
-                  onTouchMove={handleTouchMove}
-                  onTouchEnd={() => handleTouchEnd(msg)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setShowSelectionMenu(false);
-                    setActionSheetMsg(msg);
-                  }}
-                  onDoubleClick={() => void onToggleReaction(msg, '❤️')}
-                  onClick={() => {
-                    if (actionSheetMsg) {
-                      setShowSelectionMenu(false);
-                      setActionSheetMsg(null);
-                      return;
-                    }
-                    const now = Date.now();
-                    if (lastTapRef.current.id === msg.id && now - lastTapRef.current.at < 280) {
-                      void onToggleReaction(msg, '❤️');
-                      lastTapRef.current = { id: '', at: 0 };
-                    } else {
-                      lastTapRef.current = { id: msg.id, at: now };
-                    }
-                  }}
-                  className={`relative -mx-3.5 flex flex-col px-3.5 py-0.5 transition-colors ${
-                    isMine ? 'items-end' : 'items-start'
-                  } ${
-                    actionSheetMsg?.id === msg.id
-                      ? 'z-20 bg-[#A7C9A9]/20'
-                      : ''
-                  }`}
-                >
-                {/* WhatsApp-exact opposite swipe reply indicators */}
-                {swipingId === msg.id && offset < -12 && (
-                  <div
-                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-opacity"
-                    style={{ opacity: Math.min(1, Math.abs(offset) / 48) }}
-                  >
-                    <Reply className="h-4 w-4" />
-                  </div>
-                )}
-                {swipingId === msg.id && offset > 12 && (
-                  <div
-                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-opacity"
-                    style={{ opacity: Math.min(1, Math.abs(offset) / 48) }}
-                  >
-                    <Reply className="h-4 w-4 -scale-x-100" />
-                  </div>
-                )}
-
-                {/* WhatsApp Floating Emoji Reaction Pill right on top of selected bubble */}
-                {actionSheetMsg?.id === msg.id && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="relative z-30 mb-1.5 flex w-fit items-center gap-0.5 rounded-full border border-white/15 bg-[#1E2823]/95 px-2 py-1 shadow-2xl animate-[scaleIn_150ms_cubic-bezier(0.2,0.9,0.3,1.1)]"
-                  >
-                    {WHATSAPP_QUICK_REACTIONS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => {
-                          void onToggleReaction(msg, emoji);
-                          setShowSelectionMenu(false);
-                          setActionSheetMsg(null);
-                        }}
-                        className="flex h-9 w-9 items-center justify-center rounded-full text-[22px] transition hover:scale-125 active:scale-95"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      aria-label="More emoji reactions"
-                      onClick={() => {
-                        setActionSheetMsg(null);
-                        setShowSelectionMenu(false);
-                        setReactionPickerForMsg(msg);
-                        setEmojiSearch('');
-                        setPickerTab('emoji');
-                        setShowEmojiPicker(true);
-                      }}
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  </div>
-                )}
-
-                <div
-                  className="max-w-[88%] rounded-[20px] px-3 py-2.5 text-[14px] leading-relaxed transition-transform duration-150"
-                  style={{
-                    transform: offset ? `translateX(${offset}px)` : undefined,
-                    ...(msg.kind === 'question'
-                      ? isMine
-                        ? {
-                            backgroundColor: 'var(--night)',
-                            border: '1px solid var(--gold)',
-                            color: 'var(--night-text)',
-                          }
-                        : {
-                            backgroundColor: 'var(--gold-soft)',
-                            border: '1px solid var(--gold)',
-                            color: 'var(--text)',
-                          }
-                      : isMine
-                      ? {
-                          backgroundColor: 'var(--accent)',
-                          color: 'var(--accent-contrast)',
-                        }
-                      : {
-                          backgroundColor: 'var(--surface)',
-                          border: '1px solid var(--border)',
-                          color: 'var(--text)',
-                        }),
-                  }}
-                >
-                  <div className="mb-1.5 flex items-center justify-between gap-3 px-0.5">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold opacity-85">
-                        {!isMine && partnerNickname?.trim() ? partnerNickname.trim() : msg.sender_name}
-                      </span>
-                      {msg.kind === 'question' && (
-                        <span
-                          className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
-                          style={{ backgroundColor: 'var(--gold)', color: '#0F1612' }}
-                        >
-                          Question
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {msg.is_pinned && (
-                        <Pin className="h-3 w-3 opacity-80" aria-label="Pinned" />
-                      )}
-                      {(msg.starred_by ?? []).includes(actorId) && (
-                        <Bookmark
-                          className="h-3 w-3 opacity-85"
-                          fill="currentColor"
-                          aria-label="Saved"
-                        />
-                      )}
-                      <button
-                        type="button"
-                        aria-label="React to message"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActionSheetMsg(msg);
-                        }}
-                        className="opacity-65 transition hover:opacity-100"
-                      >
-                        <SmilePlus className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Message options"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActionSheetMsg(msg);
-                        }}
-                        className="opacity-65 transition hover:opacity-100"
-                      >
-                        <MoreHorizontal className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Quoted Reply inside Bubble */}
-                  {repliedMsg && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        document
-                          .getElementById(`msg-${repliedMsg.id}`)
-                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                      }
-                      className="mb-2 block w-full rounded-[10px] border-l-2 px-2.5 py-1.5 text-left text-[12px]"
-                      style={{
-                        borderColor: 'var(--gold)',
-                        backgroundColor: isMine ? 'rgba(15, 22, 18, 0.16)' : 'var(--bg)',
-                      }}
-                    >
-                      <div className="font-semibold opacity-90">{repliedMsg.sender_name}</div>
-                      <div className="truncate opacity-80">{previewSnippet(repliedMsg)}</div>
-                    </button>
-                  )}
-
-                  {/* Photo Card */}
-                  {msg.kind === 'photo' && (
-                    <div className="mb-1.5 overflow-hidden rounded-[14px] bg-black/15">
-                      {url ? (
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => openPhotoInLightbox(msg.id)}
-                            className="block w-full"
-                            aria-label="View photo full screen"
-                          >
-                            <img
-                              src={url}
-                              alt={msg.body || 'Shared photo'}
-                              className="max-h-[280px] w-full object-cover"
-                            />
-                          </button>
-                          <div className="flex items-center justify-between bg-black/45 px-2.5 py-1.5 text-[11px] text-white backdrop-blur-sm">
-                            <span className="tabular-nums">
-                              Photo{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleSaveCrossOriginPhoto(
-                                  url,
-                                  `journey-photo-${msg.id.slice(0, 8)}.jpg`
-                                );
-                              }}
-                              className="inline-flex items-center gap-1 font-semibold hover:underline"
-                            >
-                              <Download className="h-3 w-3" />
-                              Save
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="px-6 py-8 text-center text-[12px] opacity-75">
-                          Loading photo…
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Video Card (temporary chunked relay for new videos, legacy direct player for older videos) */}
-                  {msg.kind === 'video' &&
-                    (msg.video_relay ? (
-                      <RelayVideoCard
-                        msg={msg}
-                        isMine={isMine}
-                        thumbUrl={
-                          (msg.video_relay.thumbPath && mediaUrls[msg.video_relay.thumbPath]) ||
-                          url
-                        }
-                        onPurgedLocally={onVideoRelayPurged}
-                      />
-                    ) : (
-                      <div className="mb-1.5 overflow-hidden rounded-[14px] border border-black/15 bg-black">
-                        {url ? (
-                          <>
-                            <video
-                              src={url}
-                              controls
-                              playsInline
-                              preload="metadata"
-                              className="max-h-[280px] w-full bg-black"
-                            />
-                            <div className="flex items-center justify-between bg-[var(--night)] px-3 py-1.5 text-[11px] text-[var(--night-text)]">
-                              <span className="tabular-nums">
-                                Video{msg.media_size ? ` · ${formatBytes(msg.media_size)}` : ''}
-                              </span>
-                              <a
-                                href={url}
-                                download="shared-video"
-                                className="inline-flex items-center gap-1 font-semibold text-[var(--gold)] hover:underline"
-                              >
-                                <Download className="h-3 w-3" />
-                                Save
-                              </a>
-                            </div>
-                          </>
-                        ) : (
-                          <div className="px-6 py-8 text-center text-[12px] text-white/75">
-                            Loading video…
-                          </div>
-                        )}
-                      </div>
-                    ))}
-
-                  {/* Custom Voice Note Player */}
-                  {msg.kind === 'voice' && (
-                    <div className="my-0.5">
-                      {url ? (
-                        <VoiceNotePlayer
-                          src={url}
-                          durationSec={msg.duration_sec}
-                          fileSize={msg.media_size}
-                          isMine={isMine}
-                          avatarUrl={isMine ? myAvatarUrl : partnerAvatarUrl}
-                          senderInitial={
-                            (isMine
-                              ? currentSenderName
-                              : partnerNickname?.trim() || msg.sender_name)[0]?.toUpperCase() || 'M'
-                          }
-                        />
-                      ) : (
-                        <div className="px-3 py-2 text-[12px] opacity-75">
-                          Loading voice note…
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {msg.kind === 'sticker' ? (
-                    (() => {
-                      const st = ALL_STICKERS.find((s) => s.label === msg.body);
-                      return (
-                        <div
-                          className="my-1 rounded-[16px] border px-4 py-3 text-center shadow-inner"
-                          style={{
-                            background: st?.bg ?? 'linear-gradient(135deg,#1b3024,#111d16)',
-                            borderColor: st?.border ?? 'rgba(217,180,95,0.55)',
-                            color: st?.text ?? '#eee9db',
-                          }}
-                        >
-                          <div className="text-[26px] leading-none">{st?.emoji ?? '✨'}</div>
-                          {st?.arabic && (
-                            <div
-                              dir="rtl"
-                              className="mt-1 text-[21px] leading-relaxed"
-                              style={{ fontFamily: 'Amiri, Georgia, serif', color: st.subText }}
-                            >
-                              {st.arabic}
-                            </div>
-                          )}
-                          <div className="mt-1 text-[12.5px] font-semibold tracking-wide">
-                            {msg.body}
-                          </div>
-                        </div>
-                      );
-                    })()
-                  ) : (
-                    msg.body && (
-                      <div className="mt-1 px-0.5">
-                        <RichMessageText text={msg.body} isMine={isMine} />
-                      </div>
-                    )
-                  )}
-                </div>
-
-                {/* Reaction Badges */}
-                {msg.reactions && Object.keys(msg.reactions).length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-1 px-0.5">
-                    {Object.entries(msg.reactions).map(([emoji, users]) => {
-                      if (!users || users.length === 0) return null;
-                      const actorId = currentUserId ?? currentSenderName;
-                      const mine = users.includes(actorId);
-                      return (
-                        <button
-                          key={emoji}
-                          type="button"
-                          onClick={() => void onToggleReaction(msg, emoji)}
-                          className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11.5px] font-semibold tabular-nums transition"
-                          style={
-                            mine
-                              ? {
-                                  borderColor: 'var(--gold)',
-                                  backgroundColor: 'var(--gold-soft)',
-                                  color: 'var(--text)',
-                                }
-                              : {
-                                  borderColor: 'var(--border)',
-                                  backgroundColor: 'var(--surface)',
-                                  color: 'var(--text-muted)',
-                                }
-                          }
-                        >
-                          <span>{emoji}</span>
-                          <span>{users.length}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Timestamp + Edited + Seen Read Receipt */}
-                <span className="mt-0.5 inline-flex items-center gap-1 px-1 text-[11px] text-[var(--text-muted)]">
-                  <span>{formatMsgTime(msg.created_at)}</span>
-                  {msg.edited_at && <span className="italic opacity-75">edited</span>}
-                  {isMine &&
-                    ((msg.seen_by ?? []).some((id) => id !== currentUserId) ? (
-                      <span
-                        className="inline-flex items-center gap-0.5 font-semibold"
-                        style={{ color: 'var(--gold)' }}
-                      >
-                        <CheckCheck className="h-3.5 w-3.5" />
-                        Seen
-                      </span>
-                    ) : (
-                      <Check className="h-3 w-3 opacity-70" />
-                    ))}
-                </span>
-              </div>
-              </React.Fragment>
-            );
-          })
+          renderedMessages
         )}
         {/* WhatsApp / Instagram style Partner DP + Animated Typing / Recording Dots Bubble */}
         {partnerStatus.online && (partnerStatus.typing || partnerStatus.recording) && (
@@ -1583,7 +1709,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <div className="flex items-center justify-between gap-2 rounded-[12px] border-l-2 border-[var(--gold)] bg-[var(--bg)] px-3 py-1.5 text-[12px]">
                 <div className="min-w-0">
                   <div className="font-semibold text-[var(--gold)]">
-                    Replying to {replyingTo.sender_name}
+                    Replying to {getMsgSenderLabel(replyingTo)}
                   </div>
                   <div className="truncate text-[var(--text-muted)]">
                     {previewSnippet(replyingTo)}
@@ -1693,7 +1819,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   onBlur={() => onTypingChange(false)}
                   placeholder={
                     replyingTo
-                      ? `Reply to ${replyingTo.sender_name}…`
+                      ? `Reply to ${getMsgSenderLabel(replyingTo)}…`
                       : isQuestionMode
                       ? 'Ask a Deen question…'
                       : 'Message'
@@ -1800,7 +1926,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div className="flex gap-1.5">
                     {reactionPickerForMsg ? (
                       <span className="rounded-full bg-[var(--gold-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--gold)]">
-                        React to {reactionPickerForMsg.sender_name}
+                        React to {getMsgSenderLabel(reactionPickerForMsg)}
                       </span>
                     ) : (
                       (['emoji', 'sticker'] as const).map((t) => (
@@ -1928,73 +2054,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       }}
                       className="max-h-[210px] space-y-2 overflow-y-auto pr-0.5"
                     >
-                      {(() => {
-                        const q = emojiSearch.trim().toLowerCase();
-                        if (q) {
-                          const matched = EMOJI_CATEGORIES.flatMap((c) => c.items).filter(
-                            (it) => it.tags.includes(q) || it.char.includes(q)
-                          );
-                          if (matched.length === 0) {
-                            return (
-                              <p className="py-4 text-center text-[12px] text-[var(--text-muted)]">
-                                No emojis match “{emojiSearch}”
-                              </p>
-                            );
-                          }
-                          return (
-                            <div className="grid grid-cols-8 gap-0.5">
-                              {matched.map((it, idx) => (
-                                <button
-                                  key={`s-${it.char}-${idx}`}
-                                  type="button"
-                                  onClick={() => {
-                                    if (reactionPickerForMsg) {
-                                      void onToggleReaction(reactionPickerForMsg, it.char);
-                                      setReactionPickerForMsg(null);
-                                      setShowEmojiPicker(false);
-                                    } else {
-                                      // Keep picker open so user can tap MULTIPLE emojis without keyboard jumping up!
-                                      setText((prev) => prev + it.char);
-                                    }
-                                  }}
-                                  className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
-                                >
-                                  {it.char}
-                                </button>
-                              ))}
-                            </div>
-                          );
-                        }
-
-                        return EMOJI_CATEGORIES.map((cat) => (
-                          <div key={cat.id} id={`emoji-sec-${cat.id}`} className="scroll-mt-1">
-                            <div className="sticky top-0 z-10 mb-1 bg-[var(--bg)]/95 px-1 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] backdrop-blur-sm">
-                              {cat.icon} {cat.label}
-                            </div>
-                            <div className="grid grid-cols-8 gap-0.5">
-                              {cat.items.map((it, idx) => (
-                                <button
-                                  key={`${cat.id}-${it.char}-${idx}`}
-                                  type="button"
-                                  onClick={() => {
-                                    if (reactionPickerForMsg) {
-                                      void onToggleReaction(reactionPickerForMsg, it.char);
-                                      setReactionPickerForMsg(null);
-                                      setShowEmojiPicker(false);
-                                    } else {
-                                      // Keep picker open so user can tap MULTIPLE emojis without keyboard jumping up!
-                                      setText((prev) => prev + it.char);
-                                    }
-                                  }}
-                                  className="flex h-9 items-center justify-center rounded-[10px] text-[21px] transition hover:bg-[var(--accent-soft)]"
-                                >
-                                  {it.char}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        ));
-                      })()}
+                      {renderedEmojiContent}
                     </div>
                   </div>
                 ) : (
