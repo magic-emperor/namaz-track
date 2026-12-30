@@ -11,6 +11,7 @@ import { useDuas } from './hooks/useDuas';
 import { usePushSubscription } from './hooks/usePushSubscription';
 import { useUserProfiles } from './hooks/useUserProfiles';
 import { useSharedDailyNotes } from './hooks/useSharedDailyNotes';
+import { useOtaUpdater } from './hooks/useOtaUpdater';
 import { useQuranProgress } from './hooks/useQuranProgress';
 import { useQuranAudio } from './hooks/useQuranAudio';
 import { NOTIF_ACCENT_HEX, useNotificationPrefs } from './hooks/useNotificationPrefs';
@@ -139,6 +140,7 @@ export const App: React.FC = () => {
   const push = usePushSubscription(auth.user, auth.demoMode);
   const profiles = useUserProfiles(auth.user, displayName, auth.demoMode);
   const sharedDailyNotes = useSharedDailyNotes(auth.user, senderName, auth.demoMode);
+  const ota = useOtaUpdater();
   const tracker = useTracker({ user: auth.user, demoMode: auth.demoMode });
   const partnerNickname = tracker.settings.partner_name ?? null;
   const deen = useDeen({ user: auth.user, displayName, demoMode: auth.demoMode });
@@ -490,6 +492,51 @@ export const App: React.FC = () => {
           : undefined
       }
     >
+      {/* In-App Live OTA Update Banner (zero APK reinstall needed!) */}
+      {ota.available && (
+        <div
+          role="status"
+          className="fixed inset-x-4 top-3 z-50 mx-auto max-w-[400px] overflow-hidden rounded-[20px] border shadow-2xl backdrop-blur-md"
+          style={{
+            background: 'linear-gradient(145deg, rgba(24,38,30,0.97), rgba(15,24,19,0.99))',
+            borderColor: 'rgba(217,180,95,0.65)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#D9B45F]">
+                Update available · v{ota.available.version}
+              </div>
+              <div className="mt-0.5 text-[12.5px] leading-snug text-[#EEE9DB]">
+                {ota.statusMsg || ota.available.notes || 'Tap to install latest fixes without losing data.'}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={ota.downloading}
+                onClick={() => void ota.applyUpdate()}
+                className="rounded-full px-3.5 py-2 text-[12px] font-bold text-[#0F1612] transition disabled:opacity-60"
+                style={{ backgroundColor: '#D9B45F' }}
+              >
+                {ota.downloading ? 'Updating…' : 'Update'}
+              </button>
+              {!ota.downloading && (
+                <button
+                  type="button"
+                  aria-label="Dismiss update banner"
+                  onClick={ota.dismissBanner}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-[#B6C2B7]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="h-[3px] w-full bg-[#D9B45F]/75" aria-hidden="true" />
+        </div>
+      )}
+
       {/* Live Alarm Popup */}
       {planner.activeAlarm && (
         <div
@@ -975,6 +1022,9 @@ export const App: React.FC = () => {
               onExportJson={tracker.exportJson}
               onResetDemo={tracker.resetDemo}
               onSignOut={() => void handleSignOut()}
+              otaChecking={ota.checking}
+              otaStatusMsg={ota.statusMsg}
+              onCheckForUpdate={() => void ota.checkForUpdate(true)}
             />
           )}
 

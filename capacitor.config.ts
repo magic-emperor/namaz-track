@@ -11,6 +11,10 @@ const config: CapacitorConfig = {
     webContentsDebuggingEnabled: false,
   },
   plugins: {
+    CapacitorUpdater: {
+      autoUpdate: false,
+      statsUrl: '',
+    },
     SplashScreen: {
       launchShowDuration: 900,
       launchAutoHide: true,
