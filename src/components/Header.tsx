@@ -99,7 +99,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border)]/50 bg-[var(--bg)]/95 px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 backdrop-blur-md">
+    <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border)]/50 bg-[var(--bg)]/95 px-5 pt-[max(0.7rem,var(--safe-top))] pb-2.5 backdrop-blur-md">
       <div className="flex items-center gap-2">
         <button
           type="button"

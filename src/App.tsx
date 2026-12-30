@@ -502,7 +502,7 @@ export const App: React.FC = () => {
           role="status"
           className="fixed inset-x-4 z-50 mx-auto max-w-[400px] overflow-hidden rounded-[20px] border shadow-2xl backdrop-blur-md"
           style={{
-            top: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)',
+            top: 'calc(var(--safe-top, 0px) + 0.65rem)',
             background: 'linear-gradient(145deg, rgba(24,38,30,0.97), rgba(15,24,19,0.99))',
             borderColor: ota.hasError ? 'rgba(232,126,114,0.7)' : 'rgba(217,180,95,0.65)',
           }}
@@ -556,7 +556,7 @@ export const App: React.FC = () => {
               : 'translate-y-0 opacity-100'
           }`}
           style={{
-            top: 'calc(env(safe-area-inset-top, 0px) + 0.85rem)',
+            top: 'calc(var(--safe-top, 0px) + 0.7rem)',
             background: 'linear-gradient(145deg, rgba(28,46,36,0.97), rgba(16,26,20,0.98))',
             borderColor: accentInfo.bg,
           }}
@@ -637,7 +637,7 @@ export const App: React.FC = () => {
               : 'translate-y-0 opacity-100'
           }`}
           style={{
-            top: 'calc(env(safe-area-inset-top, 0px) + 0.8rem)',
+            top: 'calc(var(--safe-top, 0px) + 0.65rem)',
             background: 'linear-gradient(145deg, rgba(24,38,30,0.96), rgba(15,24,19,0.98))',
             borderColor: `${accentInfo.bg}66`,
           }}
