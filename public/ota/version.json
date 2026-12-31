@@ -1,7 +1,7 @@
 {
-  "version": "1.4.3.8",
-  "build": 9,
+  "version": "1.4.3.9",
+  "build": 10,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "checksum": "eae7400d612e9f7de9d182909e087a0eddf4379426cd9a8bbbb9e2d948c4ee4a",
-  "notes": "Together Today card, Search in Duas/Quotes/Reflections, configurable App Lock & Chat unread divider"
+  "checksum": "8462046f15767843ecbbea6f69defc7e6ebe8d60738be4f263d9b8f02055dc72",
+  "notes": "Move Together Today card below Our Favorite Duas"
 }

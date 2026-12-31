@@ -469,20 +469,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
         />
       )}
 
-      {isSelectedToday && partnerToday && partnerToday.found && (
-        <TogetherTodayCard
-          myName={myName}
-          myAvatarUrl={myAvatarUrl}
-          myDone={(entry.p ?? [0, 0, 0, 0, 0]).reduce((s, v) => s + (v ? 1 : 0), 0)}
-          myExcused={Boolean(entry.x)}
-          myTahajjud={Boolean(entry.t)}
-          myStreak={streaks.current}
-          partnerName={partnerNickname?.trim() || 'Partner'}
-          partnerAvatarUrl={partnerAvatarUrl}
-          partner={partnerToday}
-        />
-      )}
-
       {/* Signature Day Arc Hero — hidden completely during Excused/Period days OR after 5/5 done until 4 AM */}
       {entry.x ? (
         <section
@@ -922,6 +908,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </div>
         </div>
       </section>
+
+      {isSelectedToday && partnerToday && partnerToday.found && (
+        <TogetherTodayCard
+          myName={myName}
+          myAvatarUrl={myAvatarUrl}
+          myDone={(entry.p ?? [0, 0, 0, 0, 0]).reduce((s, v) => s + (v ? 1 : 0), 0)}
+          myExcused={Boolean(entry.x)}
+          myTahajjud={Boolean(entry.t)}
+          myStreak={streaks.current}
+          partnerName={partnerNickname?.trim() || 'Partner'}
+          partnerAvatarUrl={partnerAvatarUrl}
+          partner={partnerToday}
+        />
+      )}
 
       {/* Unified Periods & Cycle Prediction Card (replaces standalone Excused button) */}
       <CycleCard
