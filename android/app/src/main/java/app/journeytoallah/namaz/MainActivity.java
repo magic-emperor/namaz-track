@@ -2,6 +2,7 @@ package app.journeytoallah.namaz;
 
 import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import androidx.activity.OnBackPressedCallback;
@@ -73,9 +74,21 @@ public class MainActivity extends BridgeActivity {
     private void handleNotificationTabIntent(Intent intent) {
         if (intent == null || getBridge() == null) return;
         String tab = intent.getStringExtra("target_tab");
-        if (tab == null || tab.isEmpty()) return;
-        intent.removeExtra("target_tab");
+        if (tab != null && !tab.isEmpty()) {
+            intent.removeExtra("target_tab");
+        } else if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+            Uri data = intent.getData();
+            String qTab = data.getQueryParameter("tab");
+            if (qTab != null && !qTab.isEmpty()) {
+                tab = qTab;
+            } else {
+                return;
+            }
+        } else {
+            return;
+        }
         final String safeTab = tab.replaceAll("[^a-z]", "");
+        if (safeTab.isEmpty()) return;
         getBridge().getWebView().postDelayed(() -> {
             if (getBridge() != null && getBridge().getWebView() != null) {
                 getBridge().getWebView().evaluateJavascript(

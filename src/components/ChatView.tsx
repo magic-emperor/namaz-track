@@ -5,7 +5,9 @@ import {
   Bookmark,
   Check,
   CheckCheck,
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   Copy,
   Delete,
   Download,
@@ -13,7 +15,6 @@ import {
   Image as ImageIcon,
   Loader2,
   Mic,
-  MoreHorizontal,
   MoreVertical,
   Palette,
   Paperclip,
@@ -62,6 +63,7 @@ interface ChatViewProps {
   currentUserId?: string;
   currentSenderName: string;
   partnerNickname?: string | null;
+  myNicknameFromPartner?: string | null;
   myAvatarUrl?: string | null;
   partnerAvatarUrl?: string | null;
   messages: ChatMessage[];
@@ -153,6 +155,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   currentUserId,
   currentSenderName,
   partnerNickname,
+  myNicknameFromPartner,
   myAvatarUrl,
   partnerAvatarUrl,
   messages,
@@ -209,6 +212,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [pinnedCycleIdx, setPinnedCycleIdx] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [msgSearchOpen, setMsgSearchOpen] = useState(false);
+  const [msgSearchQuery, setMsgSearchQuery] = useState('');
+  const [msgSearchIdx, setMsgSearchIdx] = useState(0);
+  const msgSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [avatarLightboxUrl, setAvatarLightboxUrl] = useState<string | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -319,9 +326,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
         (!m.sender_id && m.sender_name === currentSenderName)
     );
 
-  // Always show the locally saved partner nickname (e.g. "Aien") everywhere in Chat & replies!
-  const getMsgSenderLabel = (m: ChatMessage): string =>
-    !isMsgMine(m) && partnerNickname?.trim() ? partnerNickname.trim() : m.sender_name;
+  // In Chat ONLY: show MY name as what my partner saved for me (e.g. "Qalb"), and THEIR name as what I saved (e.g. "Aien")!
+  const getMsgSenderLabel = (m: ChatMessage): string => {
+    if (isMsgMine(m)) return myNicknameFromPartner?.trim() || m.sender_name;
+    return partnerNickname?.trim() || m.sender_name;
+  };
 
   const pinnedMessages = useMemo(
     () => messages.filter((m) => Boolean(m.is_pinned)),
@@ -368,6 +377,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
     return messages;
   }, [actorId, filter, messages]);
+
+  const searchMatches = useMemo(() => {
+    const q = msgSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return visibleMessages
+      .filter((m) => (m.body ?? '').toLowerCase().includes(q))
+      .map((m) => m.id);
+  }, [msgSearchQuery, visibleMessages]);
+
+  const activeSearchMsgId =
+    searchMatches.length > 0 ? searchMatches[msgSearchIdx % searchMatches.length] : null;
+
+  useEffect(() => {
+    setMsgSearchIdx(0);
+  }, [msgSearchQuery]);
+
+  useEffect(() => {
+    if (!activeSearchMsgId) return;
+    document
+      .getElementById(`msg-${activeSearchMsgId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [activeSearchMsgId, msgSearchIdx]);
 
   // Ref for stable event callbacks inside memoized message/emoji trees (0ms keypress!)
   const renderHandlersRef = useRef({
@@ -466,17 +497,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const swipingIsMineRef = useRef<boolean>(false);
+  const swipeArmedRef = useRef<boolean>(false);
+
+  const SWIPE_REPLY_THRESHOLD = 54;
 
   const handleTouchStart = (msg: ChatMessage, isMine: boolean, e: React.TouchEvent) => {
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
     swipingIsMineRef.current = isMine;
+    swipeArmedRef.current = false;
     setSwipingId(msg.id);
     setSwipeOffset(0);
     longPressTriggeredRef.current = false;
     cancelLongPress();
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTriggeredRef.current = true;
+      swipeArmedRef.current = false;
       setSwipingId(null);
       setSwipeOffset(0);
       if ('vibrate' in navigator) navigator.vibrate(20);
@@ -491,13 +527,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const dy = Math.abs(e.touches[0].clientY - touchStartYRef.current);
     if (Math.abs(dx) > 10 || dy > 10) cancelLongPress();
     if (dy > 36) return;
-    // WhatsApp-exact opposite swipe directions:
+    // WhatsApp-exact opposite swipe directions with arm + cancel-on-drag-back:
     // - Your messages (right side): pull LEFT (negative dx)
     // - Partner messages (left side): pull RIGHT (positive dx)
+    let nextOffset = 0;
     if (swipingIsMineRef.current && dx < 0) {
-      setSwipeOffset(Math.max(-68, dx));
+      nextOffset = Math.max(-72, dx);
     } else if (!swipingIsMineRef.current && dx > 0) {
-      setSwipeOffset(Math.min(68, dx));
+      nextOffset = Math.min(72, dx);
+    }
+    setSwipeOffset(nextOffset);
+    const armedNow = Math.abs(nextOffset) >= SWIPE_REPLY_THRESHOLD;
+    if (armedNow && !swipeArmedRef.current) {
+      swipeArmedRef.current = true;
+      if ('vibrate' in navigator) navigator.vibrate(14);
+    } else if (!armedNow && swipeArmedRef.current) {
+      // User pulled back without releasing — disarm cleanly so release cancels reply!
+      swipeArmedRef.current = false;
     }
   };
 
@@ -505,14 +551,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
     cancelLongPress();
     if (longPressTriggeredRef.current) {
       longPressTriggeredRef.current = false;
+      swipeArmedRef.current = false;
       return;
     }
-    if (Math.abs(swipeOffset) >= 48) {
-      if ('vibrate' in navigator) navigator.vibrate(15);
-      triggerReply(msg);
-    }
+    const shouldReply = swipeArmedRef.current;
+    swipeArmedRef.current = false;
     setSwipingId(null);
     setSwipeOffset(0);
+    if (shouldReply) {
+      triggerReply(msg);
+    }
   };
 
   renderHandlersRef.current = {
@@ -532,8 +580,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         const isMine =
           (currentUserId && msg.sender_id === currentUserId) ||
           (!msg.sender_id && msg.sender_name === currentSenderName);
-        const senderLabel =
-          !isMine && partnerNickname?.trim() ? partnerNickname.trim() : msg.sender_name;
+        const senderLabel = isMine
+          ? myNicknameFromPartner?.trim() || msg.sender_name
+          : partnerNickname?.trim() || msg.sender_name;
         const url = msg.media_path ? mediaUrls[msg.media_path] : undefined;
         const repliedMsg = msg.reply_to_id ? messageById.get(msg.reply_to_id) : undefined;
         const repliedIsMine = repliedMsg
@@ -541,11 +590,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
             (!repliedMsg.sender_id && repliedMsg.sender_name === currentSenderName)
           : false;
         const repliedSenderLabel = repliedMsg
-          ? !repliedIsMine && partnerNickname?.trim()
-            ? partnerNickname.trim()
-            : repliedMsg.sender_name
+          ? repliedIsMine
+            ? myNicknameFromPartner?.trim() || repliedMsg.sender_name
+            : partnerNickname?.trim() || repliedMsg.sender_name
           : '';
         const offset = swipingId === msg.id ? swipeOffset : 0;
+        const isDragging = swipingId === msg.id;
+        const isSearchHit = activeSearchMsgId === msg.id;
+        const isSearchMatch =
+          msgSearchQuery.trim().length > 0 &&
+          (msg.body ?? '').toLowerCase().includes(msgSearchQuery.trim().toLowerCase());
         const prevMsg = msgIdx > 0 ? visibleMessages[msgIdx - 1] : null;
         const showDateSep =
           !prevMsg || getDayKey(prevMsg.created_at) !== getDayKey(msg.created_at);
@@ -585,9 +639,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   lastTapRef.current = { id: msg.id, at: now };
                 }
               }}
-              className={`relative -mx-3.5 flex flex-col px-3.5 py-0.5 transition-colors ${
+              className={`relative -mx-3.5 flex select-none flex-col px-3.5 py-0.5 transition-colors ${
                 isMine ? 'items-end' : 'items-start'
-              } ${isSelected ? 'z-20 bg-[#A7C9A9]/20' : ''}`}
+              } ${
+                isSelected
+                  ? 'z-20 bg-[#A7C9A9]/20'
+                  : isSearchHit
+                  ? 'z-10 bg-[#D9B45F]/22'
+                  : isSearchMatch
+                  ? 'bg-[#D9B45F]/10'
+                  : ''
+              }`}
+              style={{
+                WebkitUserSelect: 'none',
+                userSelect: 'none',
+                WebkitTouchCallout: 'none',
+              }}
             >
               {/* WhatsApp-exact opposite swipe reply indicators */}
               {swipingId === msg.id && offset < -12 && (
@@ -653,9 +720,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
               )}
 
               <div
-                className="max-w-[88%] rounded-[20px] px-3 py-2.5 text-[14px] leading-relaxed transition-transform duration-150"
+                className={`max-w-[88%] rounded-[20px] px-3 py-2.5 text-[14px] leading-relaxed ${
+                  isSearchHit ? 'ring-2 ring-[var(--gold)]' : ''
+                }`}
                 style={{
                   transform: offset ? `translateX(${offset}px)` : undefined,
+                  transition: isDragging ? 'none' : 'transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1.1)',
                   ...(msg.kind === 'question'
                     ? isMine
                       ? {
@@ -713,17 +783,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       className="opacity-65 transition hover:opacity-100"
                     >
                       <SmilePlus className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Message options"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActionSheetMsg(msg);
-                      }}
-                      className="opacity-65 transition hover:opacity-100"
-                    >
-                      <MoreHorizontal className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
@@ -954,12 +1013,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }),
     [
       actionSheetMsg,
+      activeSearchMsgId,
       actorId,
       currentSenderName,
       currentUserId,
       mediaUrls,
       messageById,
+      msgSearchQuery,
       myAvatarUrl,
+      myNicknameFromPartner,
       partnerAvatarUrl,
       partnerNickname,
       reactionPickerForMsg,
@@ -1556,6 +1618,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 })}
                 <button
                   type="button"
+                  onClick={() => {
+                    setMsgSearchOpen(true);
+                    window.setTimeout(() => msgSearchInputRef.current?.focus(), 40);
+                  }}
+                  title="Search messages"
+                  aria-label="Search messages"
+                  className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--text-muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowWallpaperModal(true)}
                   title="Chat wallpaper"
                   aria-label="Change chat wallpaper"
@@ -1565,6 +1639,73 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </button>
               </div>
             </div>
+            {msgSearchOpen && (
+              <div className="mt-1.5 flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-1">
+                <button
+                  type="button"
+                  aria-label="Close message search"
+                  onClick={() => {
+                    setMsgSearchOpen(false);
+                    setMsgSearchQuery('');
+                    setMsgSearchIdx(0);
+                  }}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <input
+                  ref={msgSearchInputRef}
+                  type="text"
+                  autoFocus
+                  value={msgSearchQuery}
+                  onChange={(e) => setMsgSearchQuery(e.target.value)}
+                  placeholder="Search messages…"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]"
+                />
+                {msgSearchQuery.trim() && (
+                  <span className="shrink-0 text-[11px] font-semibold tabular-nums text-[var(--text-muted)]">
+                    {searchMatches.length > 0
+                      ? `${(msgSearchIdx % searchMatches.length) + 1}/${searchMatches.length}`
+                      : '0'}
+                  </span>
+                )}
+                {searchMatches.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Previous match"
+                      onClick={() =>
+                        setMsgSearchIdx((i) => (i - 1 + searchMatches.length) % searchMatches.length)
+                      }
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                    >
+                      <ChevronUp className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next match"
+                      onClick={() => setMsgSearchIdx((i) => (i + 1) % searchMatches.length)}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                    >
+                      <ChevronDown className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
+                {msgSearchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setMsgSearchQuery('');
+                      msgSearchInputRef.current?.focus();
+                    }}
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
             {activePinned && (
               <div className="mt-1.5 flex items-center justify-between gap-2 rounded-[12px] border border-[var(--gold)]/45 bg-[var(--gold-soft)]/70 px-2.5 py-1.5">
                 <button

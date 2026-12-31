@@ -36,13 +36,15 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const baseUrl = (event.notification.data && event.notification.data.url) || '/';
-  const targetUrl = event.action === 'open_chat' ? '/?tab=chat' : baseUrl;
+  const rawTarget = event.action === 'open_chat' ? '/?tab=chat' : baseUrl;
+  const origin = self.location && self.location.origin ? self.location.origin : 'https://namaz-quran-sadqa.vercel.app';
+  const targetUrl = rawTarget.startsWith('http') ? rawTarget : `${origin}${rawTarget.startsWith('/') ? '' : '/'}${rawTarget}`;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if ('focus' in client) {
-          if (targetUrl && targetUrl !== '/' && 'navigate' in client) {
+          if (rawTarget && rawTarget !== '/' && 'navigate' in client) {
             return client.navigate(targetUrl).then(() => client.focus()).catch(() => client.focus());
           }
           return client.focus();
