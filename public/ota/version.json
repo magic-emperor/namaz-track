@@ -1,7 +1,7 @@
 {
-  "version": "1.4.3.7",
-  "build": 8,
+  "version": "1.4.3.8",
+  "build": 9,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "checksum": "8ef0d50c580010de5ad146343972f2bde8d1c08ce438f74de6b37166a2eb0cf0",
-  "notes": "App Links fix (open APK not browser), partner nickname in Chat, Search Messages, smooth drag-to-reply & no accidental text select"
+  "checksum": "eae7400d612e9f7de9d182909e087a0eddf4379426cd9a8bbbb9e2d948c4ee4a",
+  "notes": "Together Today card, Search in Duas/Quotes/Reflections, configurable App Lock & Chat unread divider"
 }

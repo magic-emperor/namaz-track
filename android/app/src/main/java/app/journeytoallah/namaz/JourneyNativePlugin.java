@@ -1,16 +1,21 @@
 package app.journeytoallah.namaz;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import androidx.activity.result.ActivityResult;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "JourneyNative")
@@ -96,6 +101,39 @@ public class JourneyNativePlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("notifications", notifGranted);
         ret.put("exactAlarms", exactAlarms);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void authenticateDevice(PluginCall call) {
+        String title = call.getString("title", "Unlock Journey");
+        String subtitle = call.getString("subtitle", "Confirm your identity to continue");
+
+        KeyguardManager km = (KeyguardManager) getContext().getSystemService(Context.KEYGUARD_SERVICE);
+        if (km == null || !km.isDeviceSecure()) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("reason", "no_device_lock");
+            call.resolve(ret);
+            return;
+        }
+
+        Intent intent = km.createConfirmDeviceCredentialIntent(title, subtitle);
+        if (intent == null) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            call.resolve(ret);
+            return;
+        }
+
+        startActivityForResult(call, intent, "onDeviceAuthResult");
+    }
+
+    @ActivityCallback
+    private void onDeviceAuthResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject ret = new JSObject();
+        ret.put("ok", result != null && result.getResultCode() == Activity.RESULT_OK);
         call.resolve(ret);
     }
 }

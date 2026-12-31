@@ -411,20 +411,46 @@ export const ChatView: React.FC<ChatViewProps> = ({
     onVideoRelayPurged,
   });
 
-  // Instant jump to the very bottom the moment Chat opens (zero half-scrolled start!)
+  // Snapshot first unread partner message ID once when Chat opens so the "Unread messages" divider stays visible!
+  const firstUnreadIdRef = useRef<string | null>(null);
+  const unreadCapturedRef = useRef<boolean>(false);
+  if (!unreadCapturedRef.current && currentUserId && messages.length > 0) {
+    unreadCapturedRef.current = true;
+    const first = messages.find(
+      (m) =>
+        m.sender_id &&
+        m.sender_id !== currentUserId &&
+        !(m.seen_by ?? []).includes(currentUserId)
+    );
+    firstUnreadIdRef.current = first?.id ?? null;
+  }
+
+  // Instant jump to the unread divider (if unread exist) or very bottom when Chat opens!
   const didInitialScrollRef = useRef(false);
   useEffect(() => {
     const el = listRef.current;
     if (!el || visibleMessages.length === 0) return;
     if (!didInitialScrollRef.current) {
       didInitialScrollRef.current = true;
-      el.scrollTop = el.scrollHeight;
-      window.requestAnimationFrame(() => {
-        if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-      });
-      window.setTimeout(() => {
-        if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-      }, 120);
+      const unreadEl = firstUnreadIdRef.current
+        ? document.getElementById('journey-unread-divider')
+        : null;
+      if (unreadEl) {
+        unreadEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+        window.setTimeout(() => {
+          document
+            .getElementById('journey-unread-divider')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+      } else {
+        el.scrollTop = el.scrollHeight;
+        window.requestAnimationFrame(() => {
+          if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+        });
+        window.setTimeout(() => {
+          if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+        }, 120);
+      }
       return;
     }
     if (stickToBottomRef.current) {
@@ -607,6 +633,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         return (
           <React.Fragment key={msg.id}>
+            {firstUnreadIdRef.current === msg.id && (
+              <div
+                id="journey-unread-divider"
+                className="flex items-center gap-2 py-2"
+                aria-label="Unread messages"
+              >
+                <div className="h-px flex-1 bg-[var(--gold)]/40" />
+                <span className="rounded-full border border-[var(--gold)]/55 bg-[var(--gold-soft)] px-3 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--gold)]">
+                  Unread messages
+                </span>
+                <div className="h-px flex-1 bg-[var(--gold)]/40" />
+              </div>
+            )}
             {showDateSep && (
               <div className="flex justify-center py-1">
                 <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-3 py-0.5 text-[10.5px] font-semibold text-[var(--text-muted)] shadow-sm backdrop-blur-sm">

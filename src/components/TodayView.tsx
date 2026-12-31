@@ -36,6 +36,7 @@ import { PrayerCompletionModal } from './PrayerCompletionModal';
 import { CycleCard } from './CycleCard';
 import { NaflPrayersCard } from './NaflPrayersCard';
 import { SharedDailyNoteCard } from './SharedDailyNoteCard';
+import { TogetherTodayCard, type PartnerTodaySummary } from './TogetherTodayCard';
 import {
   currentHHMM,
   fetchPrayerTimesByCity,
@@ -52,6 +53,10 @@ interface TodayViewProps {
   today: string;
   userKey?: string;
   currentUserId?: string;
+  myName?: string;
+  myAvatarUrl?: string | null;
+  partnerAvatarUrl?: string | null;
+  partnerToday?: PartnerTodaySummary | null;
   partnerNickname?: string | null;
   sharedNotes?: SharedDailyNote[];
   onSaveSharedNote?: (day: string, body: string) => Promise<string | null>;
@@ -102,6 +107,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
   today,
   userKey = 'default',
   currentUserId,
+  myName = 'You',
+  myAvatarUrl,
+  partnerAvatarUrl,
+  partnerToday = null,
   partnerNickname,
   sharedNotes = [],
   onSaveSharedNote,
@@ -457,6 +466,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
           notes={sharedNotes}
           onSaveNote={onSaveSharedNote}
           onDeleteNote={onDeleteSharedNote}
+        />
+      )}
+
+      {isSelectedToday && partnerToday && partnerToday.found && (
+        <TogetherTodayCard
+          myName={myName}
+          myAvatarUrl={myAvatarUrl}
+          myDone={(entry.p ?? [0, 0, 0, 0, 0]).reduce((s, v) => s + (v ? 1 : 0), 0)}
+          myExcused={Boolean(entry.x)}
+          myTahajjud={Boolean(entry.t)}
+          myStreak={streaks.current}
+          partnerName={partnerNickname?.trim() || 'Partner'}
+          partnerAvatarUrl={partnerAvatarUrl}
+          partner={partnerToday}
         />
       )}
 
