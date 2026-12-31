@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import type { SharedDailyNote } from '../types';
 import { supabase } from '../lib/supabase';
 
 const DEMO_NOTES_KEY = 'journey-demo-shared-notes-v1';
 
-export function useSharedDailyNotes(user: User | null, senderName: string, demoMode: boolean) {
+export function useSharedDailyNotes(
+  user: User | null,
+  senderName: string,
+  demoMode: boolean,
+  onPartnerNote?: (note: SharedDailyNote) => void
+) {
   const [notes, setNotes] = useState<SharedDailyNote[]>([]);
+  const onPartnerNoteRef = useRef(onPartnerNote);
+  onPartnerNoteRef.current = onPartnerNote;
 
   const loadNotes = useCallback(async () => {
     if (demoMode) {
@@ -53,6 +60,9 @@ export function useSharedDailyNotes(user: User | null, senderName: string, demoM
           }
           const row = payload.new as SharedDailyNote;
           if (!row?.id) return;
+          if (row.author_id && row.author_id !== user.id) {
+            onPartnerNoteRef.current?.(row);
+          }
           setNotes((prev) => {
             const exists = prev.some((n) => n.id === row.id);
             return exists

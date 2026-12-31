@@ -33,7 +33,12 @@ import { TasbihView } from './components/TasbihView';
 import { NotificationSettingsView } from './components/NotificationSettingsView';
 import { SettingsView } from './components/SettingsView';
 import { SiteFooter } from './components/SiteFooter';
-import { syncNativeSoundPrefs, syncNativeStatusBar } from './lib/nativeBridge';
+import { supabase } from './lib/supabase';
+import {
+  showNativeStyledNotification,
+  syncNativeSoundPrefs,
+  syncNativeStatusBar,
+} from './lib/nativeBridge';
 
 const VALID_TABS = new Set<TabId>([
   'today',
@@ -139,10 +144,48 @@ export const App: React.FC = () => {
   const notif = useNotificationPrefs();
   const push = usePushSubscription(auth.user, auth.demoMode);
   const profiles = useUserProfiles(auth.user, displayName, auth.demoMode);
-  const sharedDailyNotes = useSharedDailyNotes(auth.user, senderName, auth.demoMode);
+  const showNoteToastRef = useRef<((title: string, body: string) => void) | null>(null);
+  const sharedDailyNotes = useSharedDailyNotes(
+    auth.user,
+    senderName,
+    auth.demoMode,
+    (note) => {
+      const label = note.author_name || 'Your partner';
+      showNoteToastRef.current?.(`Daily note from ${label}`, note.body);
+    }
+  );
   const ota = useOtaUpdater();
   const tracker = useTracker({ user: auth.user, demoMode: auth.demoMode });
   const partnerNickname = tracker.settings.partner_name ?? null;
+  const [myNicknameFromPartner, setMyNicknameFromPartner] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (auth.demoMode || !auth.user || !supabase) {
+      setMyNicknameFromPartner(null);
+      return;
+    }
+    let cancelled = false;
+    const loadNick = async () => {
+      if (!supabase) return;
+      try {
+        const { data } = await supabase.rpc('get_my_nickname_from_partner');
+        if (!cancelled && typeof data === 'string' && data.trim()) {
+          setMyNicknameFromPartner(data.trim());
+        }
+      } catch {
+        // Non-blocking
+      }
+    };
+    void loadNick();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void loadNick();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [auth.demoMode, auth.user]);
   const deen = useDeen({ user: auth.user, displayName, demoMode: auth.demoMode });
   const planner = usePlanner({
     user: auth.user,
@@ -158,6 +201,15 @@ export const App: React.FC = () => {
     isChatOpen: activeTab === 'chat',
     notifPrefs: notif.prefs,
   });
+  showNoteToastRef.current = (t, b) => {
+    chat.showToast(t, b);
+    void showNativeStyledNotification({
+      title: t,
+      body: b,
+      tag: 'journey-daily-note',
+      targetTab: 'today',
+    });
+  };
   const duas = useDuas({
     user: auth.user,
     senderName,
@@ -823,6 +875,7 @@ export const App: React.FC = () => {
               currentUserId={auth.user?.id}
               currentSenderName={senderName}
               partnerNickname={partnerNickname}
+              myNicknameFromPartner={myNicknameFromPartner}
               myAvatarUrl={profiles.myAvatarUrl}
               partnerAvatarUrl={profiles.partnerAvatarUrl}
               messages={chat.messages}

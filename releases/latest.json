@@ -1,8 +1,8 @@
 {
-  "version": "1.4.3.6",
-  "versionCode": 9,
-  "apkFile": "Journey-v1.4.3.6.apk",
-  "downloadUrl": "https://github.com/magic-emperor/namaz-track/raw/main/releases/Journey-v1.4.3.6.apk",
+  "version": "1.4.3.7",
+  "versionCode": 10,
+  "apkFile": "Journey-v1.4.3.7.apk",
+  "downloadUrl": "https://github.com/magic-emperor/namaz-track/raw/main/releases/Journey-v1.4.3.7.apk",
   "otaManifestUrl": "https://namaz-quran-sadqa.vercel.app/ota/version.json",
-  "notes": "Journey v1.4.3.6 — Cumulative APK with SHA-256 live OTA updates, fixed status bar spacing, WhatsApp contextual selection bar & compact emoji/sticker search strip, saved partner nicknames in replies, optional login name, 0ms chat typing, and 3 native notification sounds."
+  "notes": "Journey v1.4.3.7 — Verified Android App Links (notifications open the APK instead of Chrome!), live shared daily note alerts, show partner-saved nickname for yourself in Chat, Search Messages with jump arrows, smooth arm-and-cancel pull-to-reply, single emoji button on bubbles, and no accidental text selection when selecting messages."
 }

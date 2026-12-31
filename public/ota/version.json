@@ -1,7 +1,7 @@
 {
-  "version": "1.4.3.6",
-  "build": 7,
+  "version": "1.4.3.7",
+  "build": 8,
   "url": "https://namaz-quran-sadqa.vercel.app/ota/bundle.zip",
-  "checksum": "bed807a92c6b03db69118cc53fa5d4376516428bfb3bc7e058620c01036b7cff",
-  "notes": "WhatsApp-style compact emoji & sticker search strip"
+  "checksum": "8ef0d50c580010de5ad146343972f2bde8d1c08ce438f74de6b37166a2eb0cf0",
+  "notes": "App Links fix (open APK not browser), partner nickname in Chat, Search Messages, smooth drag-to-reply & no accidental text select"
 }
