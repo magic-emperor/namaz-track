@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Bookmark, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Bookmark, Plus, Search, Trash2, X } from 'lucide-react';
 import type { SavedQuote, SharedQuote } from '../types';
 import { BEST_QURAN_VERSES, CURATED_QUOTES, getQuoteOfTheDay } from '../lib/deenContent';
 
@@ -35,6 +35,8 @@ export const QuotesView: React.FC<QuotesViewProps> = ({
   onAddSharedQuote,
 }) => {
   const [filter, setFilter] = useState<'all' | 'shared' | 'saved'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [themeFilter, setThemeFilter] = useState('All');
   const [showAdd, setShowAdd] = useState(false);
   const [entryKind, setEntryKind] = useState<'verse' | 'quote'>('verse');
   const [arabicText, setArabicText] = useState('');
@@ -70,6 +72,53 @@ export const QuotesView: React.FC<QuotesViewProps> = ({
     ],
     []
   );
+
+  const allThemes = useMemo(() => {
+    const set = new Set<string>(['All']);
+    for (const item of combinedLibrary) if (item.theme) set.add(item.theme);
+    for (const sq of sharedQuotes) if (sq.theme) set.add(sq.theme);
+    return Array.from(set);
+  }, [combinedLibrary, sharedQuotes]);
+
+  const filteredLibrary = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return combinedLibrary.filter((item) => {
+      if (themeFilter !== 'All' && item.theme !== themeFilter) return false;
+      if (!q) return true;
+      return (
+        item.text.toLowerCase().includes(q) ||
+        item.source.toLowerCase().includes(q) ||
+        item.theme.toLowerCase().includes(q) ||
+        (item.arabic ?? '').includes(q)
+      );
+    });
+  }, [combinedLibrary, searchQuery, themeFilter]);
+
+  const filteredShared = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sharedQuotes.filter((sq) => {
+      if (themeFilter !== 'All' && sq.theme !== themeFilter) return false;
+      if (!q) return true;
+      return (
+        sq.text.toLowerCase().includes(q) ||
+        sq.source.toLowerCase().includes(q) ||
+        sq.theme.toLowerCase().includes(q) ||
+        (sq.arabic ?? '').includes(q) ||
+        sq.author_name.toLowerCase().includes(q)
+      );
+    });
+  }, [searchQuery, sharedQuotes, themeFilter]);
+
+  const filteredSaved = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return savedQuotes;
+    return savedQuotes.filter(
+      (s) =>
+        s.text.toLowerCase().includes(q) ||
+        s.source.toLowerCase().includes(q) ||
+        (s.arabic ?? '').includes(q)
+    );
+  }, [savedQuotes, searchQuery]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -302,9 +351,65 @@ export const QuotesView: React.FC<QuotesViewProps> = ({
         ))}
       </div>
 
+      {/* Search & Theme Tag Filters */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+          <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search ayahs, quotes, surahs, or themes…"
+            className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--text-muted)]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery('')}
+              className="text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        {filter !== 'saved' && (
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {allThemes.map((th) => (
+              <button
+                key={th}
+                type="button"
+                onClick={() => setThemeFilter(th)}
+                className="shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition"
+                style={
+                  themeFilter === th
+                    ? {
+                        borderColor: 'var(--gold)',
+                        backgroundColor: 'var(--gold-soft)',
+                        color: 'var(--gold)',
+                      }
+                    : {
+                        borderColor: 'var(--border)',
+                        backgroundColor: 'var(--surface)',
+                        color: 'var(--text-muted)',
+                      }
+                }
+              >
+                {th}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {filter === 'all' && (
         <div className="space-y-2.5">
-          {combinedLibrary.map((item) => {
+          {filteredLibrary.length === 0 ? (
+            <div className="card p-6 text-center text-[13px] text-[var(--text-muted)]">
+              No quotes or verses match your search.
+            </div>
+          ) : (
+            filteredLibrary.map((item) => {
             const saved = savedKeys.has(item.key);
             return (
               <article key={item.key} className="card p-4">
@@ -339,19 +444,21 @@ export const QuotesView: React.FC<QuotesViewProps> = ({
                 <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">{item.source}</p>
               </article>
             );
-          })}
+          })
+          )}
         </div>
       )}
 
       {filter === 'shared' && (
         <div className="space-y-2.5">
-          {sharedQuotes.length === 0 ? (
+          {filteredShared.length === 0 ? (
             <div className="card p-6 text-center text-[13px] text-[var(--text-muted)]">
-              No shared verses or reminders yet. Tap <strong>+ Add</strong> to share a favorite
-              ayah!
+              {searchQuery.trim() || themeFilter !== 'All'
+                ? 'No shared quotes match your filter.'
+                : 'No shared verses or reminders yet. Tap + Add to share a favorite ayah!'}
             </div>
           ) : (
-            sharedQuotes.map((sq) => (
+            filteredShared.map((sq) => (
               <article key={sq.id} className="card p-4">
                 <div className="text-[12px] font-semibold text-[var(--gold)]">
                   {sq.kind === 'verse' ? 'Quran Verse' : 'Reminder'} · from {sq.author_name} ·{' '}
@@ -372,12 +479,14 @@ export const QuotesView: React.FC<QuotesViewProps> = ({
 
       {filter === 'saved' && (
         <div className="space-y-2.5">
-          {savedQuotes.length === 0 ? (
+          {filteredSaved.length === 0 ? (
             <div className="card p-6 text-center text-[13px] text-[var(--text-muted)]">
-              Tap the bookmark icon on any Quran verse or reminder to keep it here.
+              {searchQuery.trim()
+                ? 'No bookmarks match your search.'
+                : 'Tap the bookmark icon on any Quran verse or reminder to keep it here.'}
             </div>
           ) : (
-            savedQuotes.map((s) => (
+            filteredSaved.map((s) => (
               <article key={s.id} className="card p-4">
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-[12px] font-semibold text-[var(--gold)]">

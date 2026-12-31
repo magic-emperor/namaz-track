@@ -5,6 +5,8 @@ import type { SavedAccount } from '../lib/profiles';
 import { getPresetAvatarDataUri, getPresetAvatarId, PRESET_AVATARS } from '../lib/avatars';
 import { DatePickerField } from './DatePickerField';
 import { ConfirmModal } from './ConfirmModal';
+import { AppLockSettingsCard } from './AppLockSettingsCard';
+import type { AppLockPrefs } from '../hooks/useAppLock';
 
 interface SettingsViewProps {
   today: string;
@@ -40,6 +42,12 @@ interface SettingsViewProps {
   otaStatusMsg?: string | null;
   onCheckForUpdate?: () => void;
   onApplyUpdate?: () => void;
+  appLockPrefs?: AppLockPrefs;
+  appLockHasPin?: boolean;
+  appLockSupportsBio?: boolean;
+  onUpdateAppLockPrefs?: (patch: Partial<AppLockPrefs>) => void;
+  onSetAppLockPin?: (pin: string) => Promise<void>;
+  onLockNow?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -68,7 +76,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onExportJson,
   onResetDemo,
   onSignOut,
-  otaVersion = '1.4.3.7',
+  otaVersion = '1.4.3.8',
   otaChecking = false,
   otaDownloading = false,
   otaHasError = false,
@@ -76,6 +84,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   otaStatusMsg = null,
   onCheckForUpdate,
   onApplyUpdate,
+  appLockPrefs,
+  appLockHasPin = false,
+  appLockSupportsBio = false,
+  onUpdateAppLockPrefs,
+  onSetAppLockPin,
+  onLockNow,
 }) => {
   const [rateDraft, setRateDraft] = useState<string>(String(settings.sadqah_rate));
   const [nameDraft, setNameDraft] = useState<string>(displayName ?? '');
@@ -639,6 +653,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Add or switch account
             </button>
           </div>
+        )}
+
+        {appLockPrefs && onUpdateAppLockPrefs && onSetAppLockPin && onLockNow && (
+          <AppLockSettingsCard
+            prefs={appLockPrefs}
+            hasPin={appLockHasPin}
+            supportsBiometric={appLockSupportsBio}
+            onUpdatePrefs={onUpdateAppLockPrefs}
+            onSetPin={onSetAppLockPin}
+            onLockNow={onLockNow}
+          />
         )}
 
         <button

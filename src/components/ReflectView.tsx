@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowLeft } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ArrowLeft, Search, X } from 'lucide-react';
 import type { DayEntry, EntriesMap, SyncState } from '../types';
 import { getEntry } from '../lib/calculations';
 import { formatDate } from '../lib/dates';
@@ -27,6 +27,31 @@ export const ReflectView: React.FC<ReflectViewProps> = ({
 }) => {
   const entry = getEntry(entries, selectedDay);
   const isSelectedToday = selectedDay === today;
+  const [searchQuery, setSearchQuery] = useState('');
+  const [tagFilter, setTagFilter] = useState<'all' | 'grateful' | 'learned' | 'dua' | 'intention'>('all');
+
+  const pastReflections = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return Object.entries(entries)
+      .filter(([, e]) => {
+        const hasAny =
+          Boolean(e.grateful?.trim()) ||
+          Boolean(e.learned?.trim()) ||
+          Boolean(e.dua?.trim()) ||
+          Boolean(e.intention?.trim());
+        if (!hasAny) return false;
+        if (tagFilter !== 'all' && !e[tagFilter]?.trim()) return false;
+        if (!q) return true;
+        return (
+          (e.grateful ?? '').toLowerCase().includes(q) ||
+          (e.learned ?? '').toLowerCase().includes(q) ||
+          (e.dua ?? '').toLowerCase().includes(q) ||
+          (e.intention ?? '').toLowerCase().includes(q)
+        );
+      })
+      .sort(([a], [b]) => b.localeCompare(a))
+      .slice(0, 30);
+  }, [entries, searchQuery, tagFilter]);
 
   const setReflection = (
     field: 'grateful' | 'dua' | 'learned' | 'intention',
@@ -159,6 +184,101 @@ export const ReflectView: React.FC<ReflectViewProps> = ({
           className="field mt-1.5 block h-[96px] resize-none text-[15px] leading-[1.45]"
         />
       </label>
+
+      {/* Search Past Reflections */}
+      <section className="card space-y-2.5 p-4">
+        <h2 className="font-display text-[19px] text-[var(--text)]">Past Reflections</h2>
+        <div className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-2">
+          <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search gratitude, lessons, duas, intentions…"
+            className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--text-muted)]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery('')}
+              className="text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'grateful', label: 'Gratitude' },
+              { id: 'learned', label: 'Learned' },
+              { id: 'dua', label: 'Dua' },
+              { id: 'intention', label: 'Intention' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTagFilter(t.id)}
+              className="shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition"
+              style={
+                tagFilter === t.id
+                  ? {
+                      borderColor: 'var(--gold)',
+                      backgroundColor: 'var(--gold-soft)',
+                      color: 'var(--gold)',
+                    }
+                  : {
+                      borderColor: 'var(--border)',
+                      backgroundColor: 'var(--bg)',
+                      color: 'var(--text-muted)',
+                    }
+              }
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {pastReflections.length === 0 ? (
+          <p className="py-2 text-center text-[12.5px] text-[var(--text-muted)]">
+            {searchQuery.trim() || tagFilter !== 'all'
+              ? 'No past reflections match your filter.'
+              : 'Your past reflections will appear here as you write.'}
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {pastReflections.map(([day, e]) => {
+              const snippet =
+                tagFilter !== 'all'
+                  ? e[tagFilter]
+                  : e.grateful || e.learned || e.dua || e.intention || '';
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => onSelectDay(day)}
+                  className="block w-full rounded-[14px] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left transition hover:border-[var(--accent)]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-semibold text-[var(--gold)]">
+                      {formatDate(day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+                    </span>
+                    {e.r ? (
+                      <span className="text-[11px] font-semibold text-[var(--accent)]">
+                        {e.r}/5
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-[12.5px] text-[var(--text)]">{snippet}</p>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 };

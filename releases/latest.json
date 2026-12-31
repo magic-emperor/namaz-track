@@ -1,8 +1,8 @@
 {
-  "version": "1.4.3.7",
-  "versionCode": 10,
-  "apkFile": "Journey-v1.4.3.7.apk",
-  "downloadUrl": "https://github.com/magic-emperor/namaz-track/raw/main/releases/Journey-v1.4.3.7.apk",
+  "version": "1.4.3.8",
+  "versionCode": 11,
+  "apkFile": "Journey-v1.4.3.8.apk",
+  "downloadUrl": "https://github.com/magic-emperor/namaz-track/raw/main/releases/Journey-v1.4.3.8.apk",
   "otaManifestUrl": "https://namaz-quran-sadqa.vercel.app/ota/version.json",
-  "notes": "Journey v1.4.3.7 — Verified Android App Links (notifications open the APK instead of Chrome!), live shared daily note alerts, show partner-saved nickname for yourself in Chat, Search Messages with jump arrows, smooth arm-and-cancel pull-to-reply, single emoji button on bubbles, and no accidental text selection when selecting messages."
+  "notes": "Journey v1.4.3.8 — Together Today couple prayer streak card, Search & tags inside Duas/Quotes/Reflections, configurable App Lock (Fingerprint/Screen Lock + 4-digit PIN + auto-lock timer), Chat unread divider + auto-scroll, and fcm_tokens schema ready for Firebase closed-app push."
 }

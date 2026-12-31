@@ -12,6 +12,7 @@ import {
   Maximize2,
   Pin,
   Plus,
+  Search,
   Sparkles,
   Trash2,
   Type,
@@ -106,6 +107,8 @@ export const DuasView: React.FC<DuasViewProps> = ({
   onDeleteDua,
 }) => {
   const [filter, setFilter] = useState<'all' | DuaKind>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [tagFilter, setTagFilter] = useState<string>('All');
   const [showComposer, setShowComposer] = useState(false);
   const [composeKind, setComposeKind] = useState<DuaKind>('text');
   const [showSunnahPicker, setShowSunnahPicker] = useState(false);
@@ -140,10 +143,21 @@ export const DuasView: React.FC<DuasViewProps> = ({
     [duas]
   );
 
-  const visibleDuas = useMemo(
-    () => (filter === 'all' ? duas : duas.filter((d) => d.kind === filter)),
-    [duas, filter]
-  );
+  const visibleDuas = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return duas.filter((d) => {
+      if (filter !== 'all' && d.kind !== filter) return false;
+      if (tagFilter !== 'All' && d.category !== tagFilter) return false;
+      if (!q) return true;
+      return (
+        (d.title ?? '').toLowerCase().includes(q) ||
+        (d.body ?? '').toLowerCase().includes(q) ||
+        (d.arabic ?? '').includes(q) ||
+        (d.category ?? '').toLowerCase().includes(q) ||
+        (d.author_name ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [duas, filter, searchQuery, tagFilter]);
 
   const openPhotoLightbox = (itemId: string) => {
     const idx = photoItems.findIndex((p) => p.id === itemId);
@@ -588,11 +602,61 @@ export const DuasView: React.FC<DuasViewProps> = ({
         })}
       </div>
 
+      {/* Search & Tag Filters */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+          <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search Duas by keyword, Arabic, or person…"
+            className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--text-muted)]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery('')}
+              className="text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          {(['All', ...CATEGORIES] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setTagFilter(cat)}
+              className="shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition"
+              style={
+                tagFilter === cat
+                  ? {
+                      borderColor: 'var(--gold)',
+                      backgroundColor: 'var(--gold-soft)',
+                      color: 'var(--gold)',
+                    }
+                  : {
+                      borderColor: 'var(--border)',
+                      backgroundColor: 'var(--surface)',
+                      color: 'var(--text-muted)',
+                    }
+              }
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Dua Feed */}
       {visibleDuas.length === 0 ? (
         <div className="card p-6 text-center text-[13.5px] text-[var(--text-muted)]">
-          No {filter === 'all' ? 'Duas' : filter === 'photo' ? 'Dua images' : filter === 'video' ? 'Dua videos' : 'text Duas'} yet.
-          Tap <strong>+ Add Dua</strong> above to share one!
+          {searchQuery.trim() || tagFilter !== 'All'
+            ? 'No Duas match your search/tag filter.'
+            : `No ${filter === 'all' ? 'Duas' : filter === 'photo' ? 'Dua images' : filter === 'video' ? 'Dua videos' : 'text Duas'} yet. Tap + Add Dua above to share one!`}
         </div>
       ) : filter === 'photo' ? (
         <div className="grid grid-cols-2 gap-2.5">

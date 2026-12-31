@@ -24,6 +24,7 @@ export interface JourneyNativePlugin {
   cancelPrayerAlarms(): Promise<{ ok: boolean }>;
   setSoundPrefs(options: { soundEnabled: boolean; soundTone: string }): Promise<{ ok: boolean }>;
   requestNativePermissions(): Promise<{ notifications: boolean; exactAlarms: boolean }>;
+  authenticateDevice(options: { title: string; subtitle: string }): Promise<{ ok: boolean; reason?: string }>;
 }
 
 const JourneyNative = registerPlugin<JourneyNativePlugin>('JourneyNative');
@@ -84,6 +85,19 @@ export async function syncNativeSoundPrefs(
     await JourneyNative.setSoundPrefs({ soundEnabled, soundTone });
   } catch {
     // Non-blocking
+  }
+}
+
+export async function authenticateNativeDevice(
+  title = 'Unlock Journey',
+  subtitle = 'Confirm your identity to continue'
+): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  try {
+    const res = await JourneyNative.authenticateDevice({ title, subtitle });
+    return Boolean(res?.ok);
+  } catch {
+    return false;
   }
 }
 

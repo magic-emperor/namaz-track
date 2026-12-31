@@ -14,6 +14,9 @@ import { useSharedDailyNotes } from './hooks/useSharedDailyNotes';
 import { useOtaUpdater } from './hooks/useOtaUpdater';
 import { useQuranProgress } from './hooks/useQuranProgress';
 import { useQuranAudio } from './hooks/useQuranAudio';
+import { useAppLock } from './hooks/useAppLock';
+import { AppLockScreen } from './components/AppLockScreen';
+import type { PartnerTodaySummary } from './components/TogetherTodayCard';
 import { NOTIF_ACCENT_HEX, useNotificationPrefs } from './hooks/useNotificationPrefs';
 import { calculateSadqah, calculateStreaks, formatMoney } from './lib/calculations';
 import { isDisplayNameLocked, resolveDisplayName } from './lib/profiles';
@@ -158,34 +161,43 @@ export const App: React.FC = () => {
   const tracker = useTracker({ user: auth.user, demoMode: auth.demoMode });
   const partnerNickname = tracker.settings.partner_name ?? null;
   const [myNicknameFromPartner, setMyNicknameFromPartner] = useState<string | null>(null);
+  const [partnerToday, setPartnerToday] = useState<PartnerTodaySummary | null>(null);
+  const appLock = useAppLock();
 
   useEffect(() => {
     if (auth.demoMode || !auth.user || !supabase) {
       setMyNicknameFromPartner(null);
+      setPartnerToday(null);
       return;
     }
     let cancelled = false;
-    const loadNick = async () => {
+    const loadPartnerData = async () => {
       if (!supabase) return;
       try {
-        const { data } = await supabase.rpc('get_my_nickname_from_partner');
-        if (!cancelled && typeof data === 'string' && data.trim()) {
-          setMyNicknameFromPartner(data.trim());
+        const [nickRes, summaryRes] = await Promise.all([
+          supabase.rpc('get_my_nickname_from_partner'),
+          supabase.rpc('get_partner_today_summary', { p_day: tracker.today }),
+        ]);
+        if (!cancelled && typeof nickRes.data === 'string' && nickRes.data.trim()) {
+          setMyNicknameFromPartner(nickRes.data.trim());
+        }
+        if (!cancelled && summaryRes.data && typeof summaryRes.data === 'object') {
+          setPartnerToday(summaryRes.data as PartnerTodaySummary);
         }
       } catch {
         // Non-blocking
       }
     };
-    void loadNick();
+    void loadPartnerData();
     const onVis = () => {
-      if (document.visibilityState === 'visible') void loadNick();
+      if (document.visibilityState === 'visible') void loadPartnerData();
     };
     document.addEventListener('visibilitychange', onVis);
     return () => {
       cancelled = true;
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [auth.demoMode, auth.user]);
+  }, [auth.demoMode, auth.user, tracker.today]);
   const deen = useDeen({ user: auth.user, displayName, demoMode: auth.demoMode });
   const planner = usePlanner({
     user: auth.user,
@@ -548,6 +560,17 @@ export const App: React.FC = () => {
           : undefined
       }
     >
+      {/* Configurable Privacy App Lock Screen (Fingerprint / Face / PIN) */}
+      {appLock.isLocked && (
+        <AppLockScreen
+          method={appLock.prefs.method}
+          hasPin={appLock.hasPin}
+          supportsBiometric={appLock.supportsBiometric}
+          onVerifyPin={appLock.verifyPin}
+          onUnlockBiometric={appLock.unlockWithBiometric}
+        />
+      )}
+
       {/* In-App Live OTA Update Banner (zero APK reinstall needed!) */}
       {ota.available && (
         <div
@@ -803,6 +826,10 @@ export const App: React.FC = () => {
               today={tracker.today}
               userKey={auth.user?.id ?? 'demo'}
               currentUserId={auth.user?.id}
+              myName={senderName}
+              myAvatarUrl={profiles.myAvatarUrl}
+              partnerAvatarUrl={profiles.partnerAvatarUrl}
+              partnerToday={partnerToday}
               partnerNickname={partnerNickname}
               sharedNotes={sharedDailyNotes.notes}
               onSaveSharedNote={async (day, body) => {
@@ -1093,6 +1120,12 @@ export const App: React.FC = () => {
               otaStatusMsg={ota.statusMsg}
               onCheckForUpdate={() => void ota.checkForUpdate(true)}
               onApplyUpdate={() => void ota.applyUpdate()}
+              appLockPrefs={appLock.prefs}
+              appLockHasPin={appLock.hasPin}
+              appLockSupportsBio={appLock.supportsBiometric}
+              onUpdateAppLockPrefs={appLock.updatePrefs}
+              onSetAppLockPin={appLock.setPin}
+              onLockNow={appLock.lockNow}
             />
           )}
 
